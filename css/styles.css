@@ -6,93 +6,93 @@
   --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
 
-  /* Tema Claro (Por defecto) */
-  --bg-base: #edf2fb;
-  --orb-1: rgba(99, 102, 241, 0.28);
-  --orb-2: rgba(14, 165, 233, 0.26);
-  --orb-3: rgba(16, 185, 129, 0.20);
+  /* Tema Claro - Gris Azulado Arquitectónico */
+  --bg-base: #e6ecf2;
+  --orb-1: rgba(44, 62, 80, 0.16);
+  --orb-2: rgba(71, 95, 122, 0.15);
+  --orb-3: rgba(100, 116, 139, 0.13);
 
-  --glass-bg: rgba(255, 255, 255, 0.62);
-  --glass-bg-hover: rgba(255, 255, 255, 0.80);
-  --glass-strong: rgba(255, 255, 255, 0.84);
-  --glass-modal: rgba(255, 255, 255, 0.88);
-  --glass-input: rgba(255, 255, 255, 0.68);
-  --glass-border: rgba(255, 255, 255, 0.78);
-  --glass-divider: rgba(15, 23, 42, 0.07);
-  --glass-shadow: 0 8px 30px rgba(15, 23, 42, 0.06);
-  --glass-shadow-lg: 0 20px 50px rgba(15, 23, 42, 0.14);
+  --glass-bg: rgba(248, 250, 252, 0.66);
+  --glass-bg-hover: rgba(255, 255, 255, 0.84);
+  --glass-strong: rgba(244, 247, 251, 0.85);
+  --glass-modal: rgba(248, 250, 252, 0.92);
+  --glass-input: rgba(255, 255, 255, 0.72);
+  --glass-border: rgba(255, 255, 255, 0.80);
+  --glass-divider: rgba(30, 41, 59, 0.09);
+  --glass-shadow: 0 8px 28px rgba(15, 23, 42, 0.06);
+  --glass-shadow-lg: 0 20px 48px rgba(15, 23, 42, 0.14);
 
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
+  --text-primary: #16202c;
+  --text-secondary: #3e4e62;
   --text-muted: #64748b;
 
-  --accent: #4f46e5;
-  --accent-hover: #4338ca;
-  --accent-soft: rgba(79, 70, 229, 0.12);
-  --accent-text: #4338ca;
+  --accent: #2c3e52;
+  --accent-hover: #1e2b3a;
+  --accent-soft: rgba(44, 62, 82, 0.11);
+  --accent-text: #243447;
 
-  --ok: #10b981;
-  --ok-soft: rgba(16, 185, 129, 0.15);
-  --ok-text: #047857;
+  --ok: #2b7a62;
+  --ok-soft: rgba(43, 122, 98, 0.14);
+  --ok-text: #1f5c49;
 
-  --warn: #f59e0b;
-  --warn-soft: rgba(245, 158, 11, 0.16);
-  --warn-text: #b45309;
+  --warn: #b7791f;
+  --warn-soft: rgba(183, 121, 31, 0.14);
+  --warn-text: #975a16;
 
-  --danger: #ef4444;
-  --danger-soft: rgba(239, 68, 68, 0.15);
-  --danger-text: #b91c1c;
+  --danger: #c53030;
+  --danger-soft: rgba(197, 48, 48, 0.13);
+  --danger-text: #9b2c2c;
 
-  --nc: #64748b;
-  --nc-soft: rgba(100, 116, 139, 0.16);
+  --nc: #5a6b7f;
+  --nc-soft: rgba(90, 107, 127, 0.15);
   --nc-text: #334155;
 
-  --overlay-bg: rgba(15, 23, 42, 0.36);
+  --overlay-bg: rgba(18, 26, 38, 0.42);
 }
 
-/* Tema Oscuro */
+/* Tema Oscuro - Gris Oscuro Azulado Elegante */
 [data-theme="dark"] {
-  --bg-base: #090e1a;
-  --orb-1: rgba(99, 102, 241, 0.26);
-  --orb-2: rgba(14, 165, 233, 0.20);
-  --orb-3: rgba(16, 185, 129, 0.15);
+  --bg-base: #121822;
+  --orb-1: rgba(68, 92, 118, 0.24);
+  --orb-2: rgba(45, 62, 82, 0.28);
+  --orb-3: rgba(88, 112, 138, 0.15);
 
-  --glass-bg: rgba(20, 29, 49, 0.56);
-  --glass-bg-hover: rgba(30, 41, 68, 0.72);
-  --glass-strong: rgba(17, 25, 42, 0.78);
-  --glass-modal: rgba(18, 26, 44, 0.90);
-  --glass-input: rgba(15, 23, 42, 0.58);
-  --glass-border: rgba(255, 255, 255, 0.11);
-  --glass-divider: rgba(255, 255, 255, 0.07);
-  --glass-shadow: 0 10px 32px rgba(0, 0, 0, 0.34);
-  --glass-shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.58);
+  --glass-bg: rgba(28, 38, 52, 0.62);
+  --glass-bg-hover: rgba(38, 51, 70, 0.76);
+  --glass-strong: rgba(22, 30, 42, 0.82);
+  --glass-modal: rgba(25, 34, 48, 0.92);
+  --glass-input: rgba(19, 26, 37, 0.66);
+  --glass-border: rgba(160, 180, 204, 0.14);
+  --glass-divider: rgba(160, 180, 204, 0.09);
+  --glass-shadow: 0 10px 32px rgba(0, 0, 0, 0.32);
+  --glass-shadow-lg: 0 24px 56px rgba(0, 0, 0, 0.54);
 
-  --text-primary: #f1f5f9;
-  --text-secondary: #cbd5e1;
-  --text-muted: #94a3b8;
+  --text-primary: #e8eef5;
+  --text-secondary: #b8c5d4;
+  --text-muted: #8798ad;
 
-  --accent: #6366f1;
-  --accent-hover: #818cf8;
-  --accent-soft: rgba(99, 102, 241, 0.20);
-  --accent-text: #a5b4fc;
+  --accent: #4b6582;
+  --accent-hover: #5b7898;
+  --accent-soft: rgba(91, 120, 152, 0.22);
+  --accent-text: #cfdbe8;
 
-  --ok: #10b981;
-  --ok-soft: rgba(16, 185, 129, 0.20);
-  --ok-text: #6ee7b7;
+  --ok: #38987a;
+  --ok-soft: rgba(56, 152, 122, 0.20);
+  --ok-text: #8ce0c5;
 
-  --warn: #f59e0b;
-  --warn-soft: rgba(245, 158, 11, 0.20);
-  --warn-text: #fcd34d;
+  --warn: #d69e2e;
+  --warn-soft: rgba(214, 158, 46, 0.20);
+  --warn-text: #f6e05e;
 
-  --danger: #f87171;
-  --danger-soft: rgba(239, 68, 68, 0.22);
-  --danger-text: #fca5a5;
+  --danger: #e56b6b;
+  --danger-soft: rgba(229, 107, 107, 0.20);
+  --danger-text: #feb2b2;
 
-  --nc: #94a3b8;
-  --nc-soft: rgba(148, 163, 184, 0.18);
+  --nc: #8a9bb0;
+  --nc-soft: rgba(138, 155, 176, 0.18);
   --nc-text: #cbd5e1;
 
-  --overlay-bg: rgba(2, 6, 23, 0.62);
+  --overlay-bg: rgba(8, 12, 18, 0.64);
 }
 
 /* Respaldo instantáneo al cargar si el sistema está en oscuro y no hay atributo aún */
@@ -282,7 +282,7 @@ html, body {
 .nav-link.active {
   background: var(--accent);
   color: #ffffff;
-  box-shadow: 0 3px 12px rgba(79, 70, 229, 0.32);
+  box-shadow: 0 3px 12px rgba(30, 41, 59, 0.25);
 }
 
 .nav-link:disabled {
@@ -435,7 +435,7 @@ html, body {
   justify-content: center;
   gap: 7px;
   cursor: pointer;
-  box-shadow: 0 6px 18px rgba(79, 70, 229, 0.28);
+  box-shadow: 0 6px 18px rgba(30, 41, 59, 0.22);
   transition: background 0.18s ease, transform 0.12s ease;
 }
 
@@ -705,6 +705,11 @@ html, body {
 .sync-pill.error {
   background: var(--danger-soft);
   color: var(--danger-text);
+}
+
+.sync-pill.readonly {
+  background: var(--nc-soft);
+  color: var(--nc-text);
 }
 
 .conteo-sub-line {
@@ -1187,7 +1192,7 @@ html, body {
 .dock-item.active {
   background: var(--accent);
   color: #ffffff;
-  box-shadow: 0 4px 14px rgba(79, 70, 229, 0.35);
+  box-shadow: 0 4px 14px rgba(30, 41, 59, 0.30);
 }
 
 .dock-item:disabled {
@@ -1576,6 +1581,70 @@ html, body {
   font-size: 12px;
   color: var(--text-muted);
   margin-top: 4px;
+}
+
+.quick-check-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* Fecha de vencimiento y etiquetas de estado */
+.expiry-check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: var(--glass-input);
+  border: 1px solid var(--glass-border);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.expiry-check-row input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.expiry-check-row .req-tag {
+  margin-left: auto;
+}
+
+.expiry-date-box {
+  margin-top: 8px;
+}
+
+.expired-warning {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 8px;
+  background: var(--danger-soft);
+  color: var(--danger-text);
+}
+
+.exp-mini-tag {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--danger-soft);
+  color: var(--danger-text);
+}
+
+.auto-match-hint {
+  display: block;
+  margin-top: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ok-text);
 }
 
 /* Toast Glass Flotante */

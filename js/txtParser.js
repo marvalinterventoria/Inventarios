@@ -59,7 +59,51 @@
   function extractBaseProjectName(descUnidadNeg) {
     const clean = cleanTsvField(descUnidadNeg);
     if (!clean) return '';
-    return clean.replace(/\s+\bE\d+\s*$/i, '').trim();
+    return clean.replace(/\s+\b(ETAPA\s*\d+|E\d+)\s*$/i, '').trim();
+  }
+
+  function normalizeProjectKey(name) {
+    return String(name || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toUpperCase()
+      .replace(/\b(ETAPA\s*\d+|E\d+)\s*$/i, '')
+      .replace(/[^A-Z0-9 ]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  /**
+   * Busca automáticamente a qué proyecto registrado pertenece el TXT,
+   * sin importar si el TXT trae todas las etapas o menos etapas porque ya terminaron.
+   */
+  function matchExistingProject(parsedTxt, proyectosList) {
+    if (!parsedTxt || !parsedTxt.proyectoSugerido || !Array.isArray(proyectosList) || proyectosList.length === 0) {
+      return null;
+    }
+    const targetNorm = normalizeProjectKey(parsedTxt.proyectoSugerido);
+    if (!targetNorm) return null;
+
+    // 1. Coincidencia exacta del nombre base (ignorando etapas, tildes y mayúsculas)
+    for (let i = 0; i < proyectosList.length; i++) {
+      if (normalizeProjectKey(proyectosList[i].nombre) === targetNorm) {
+        return proyectosList[i];
+      }
+    }
+
+    // 2. Coincidencia parcial (ej. proyecto registrado como "EL CASTELL IBERIA" y TXT dice "EL CASTELL IBERIA RESERVADO E2")
+    let bestMatch = null;
+    let bestLen = 0;
+    for (let j = 0; j < proyectosList.length; j++) {
+      const pNorm = normalizeProjectKey(proyectosList[j].nombre);
+      if (pNorm.length >= 5 && (targetNorm.indexOf(pNorm) >= 0 || pNorm.indexOf(targetNorm) >= 0)) {
+        if (pNorm.length > bestLen) {
+          bestLen = pNorm.length;
+          bestMatch = proyectosList[j];
+        }
+      }
+    }
+    return bestMatch;
   }
 
   function isFamilia90s(familiaCod) {
@@ -135,7 +179,9 @@
         diferencia: '',
         observacion: '',
         fotosCount: 0,
-        esExtra: false
+        esExtra: false,
+        tieneVencimiento: false,
+        fechaVencimiento: ''
       });
     }
 
@@ -171,6 +217,7 @@
     parseLatinNumber: parseLatinNumber,
     extractEtapa: extractEtapa,
     isFamilia90s: isFamilia90s,
+    matchExistingProject: matchExistingProject,
     parseInventoryTxt: parseInventoryTxt,
     readAndParseTxtFile: readAndParseTxtFile
   };

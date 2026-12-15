@@ -1,10 +1,9 @@
 /**
- * APP CONTROLLER - INTERFAZ MINIMALISTA GLASSMORPHISM
- * - Temas Claro / Oscuro (automático por sistema + cambio manual).
- * - Buscador único con menú flotante "Filtrar por" integrado.
- * - Tarjetas minimalistas en móvil/tablet + Tabla glassmorphism en escritorio.
- * - Check rápido en tarjeta/fila + Ficha deslizable con navegación Anterior / Siguiente.
- * - Sincronización automática en segundo plano con Google Sheets / Drive.
+ * APP CONTROLLER - INTERFAZ MINIMALISTA GLASSMORPHISM (SLATE BLUE-GRAY)
+ * - Identificación automática del proyecto al subir el TXT (sin importar cuántas etapas vengan).
+ * - Bloqueo en modo "Solo visualización" cuando un inventario está Finalizado.
+ * - Check y selector de Fecha de Vencimiento por ítem con alerta de producto vencido.
+ * - Sin enlaces externos a Drive/Sheet/PDF (solo botón Generar PDF con validaciones).
  */
 (function () {
   'use strict';
@@ -24,13 +23,12 @@
 
     filters: {
       query: '',
-      scope: 'ALL', // 'ALL' | 'CODIGO' | 'DESCRIPCION'
+      scope: 'ALL',
       etapa: '',
       estado: '',
       familia: ''
     },
 
-    // Motor de sincronización en segundo plano
     editVersion: 0,
     syncedVersion: 0,
     isSyncing: false,
@@ -101,7 +99,6 @@
     els.userDisplayName = document.getElementById('userDisplayName');
     els.toastBanner = document.getElementById('toastBanner');
 
-    // Navegación escritorio y dock flotante
     els.allNavButtons = document.querySelectorAll('[data-view]');
     els.desktopNavConteo = document.getElementById('desktopNavConteo');
     els.dockBtnConteo = document.getElementById('dockBtnConteo');
@@ -127,7 +124,6 @@
     els.syncStatusPill = document.getElementById('syncStatusPill');
     els.activeInvDate = document.getElementById('activeInvDate');
     els.activeProgressCompact = document.getElementById('activeProgressCompact');
-    els.activeQuickLinks = document.getElementById('activeQuickLinks');
     els.slimProgressFill = document.getElementById('slimProgressFill');
     els.btnOpenGeneralPhotos = document.getElementById('btnOpenGeneralPhotos');
     els.generalPhotosCount = document.getElementById('generalPhotosCount');
@@ -149,7 +145,7 @@
     els.btnResetAllFilters = document.getElementById('btnResetAllFilters');
     els.activeFilterChips = document.getElementById('activeFilterChips');
 
-    // Contenedores de ítems (Móvil/Tablet y Escritorio)
+    // Contenedores de ítems
     els.mobileCardsContainer = document.getElementById('mobileCardsContainer');
     els.desktopTableBody = document.getElementById('desktopTableBody');
 
@@ -169,7 +165,13 @@
     els.detailDiffBadge = document.getElementById('detailDiffBadge');
     els.detailInputObs = document.getElementById('detailInputObs');
     els.detailObsReqTag = document.getElementById('detailObsReqTag');
+    els.detailCheckVencimiento = document.getElementById('detailCheckVencimiento');
+    els.detailVencReqTag = document.getElementById('detailVencReqTag');
+    els.detailVencimientoWrap = document.getElementById('detailVencimientoWrap');
+    els.detailInputVencimiento = document.getElementById('detailInputVencimiento');
+    els.detailExpiredBadge = document.getElementById('detailExpiredBadge');
     els.detailFotoReqTag = document.getElementById('detailFotoReqTag');
+    els.detailPhotoActionsWrap = document.getElementById('detailPhotoActionsWrap');
     els.lblItemCamBtn = document.getElementById('lblItemCamBtn');
     els.inputItemCam = document.getElementById('inputItemCam');
     els.inputItemGallery = document.getElementById('inputItemGallery');
@@ -182,9 +184,9 @@
     els.modalNuevoInventario = document.getElementById('modalNuevoInventario');
     els.formNuevoInventario = document.getElementById('formNuevoInventario');
     els.selectProyecto = document.getElementById('selectProyecto');
+    els.autoMatchedProjectHint = document.getElementById('autoMatchedProjectHint');
     els.btnQuickCreateProject = document.getElementById('btnQuickCreateProject');
     els.inputFechaInv = document.getElementById('inputFechaInv');
-    els.driveFolderHint = document.getElementById('driveFolderHint');
     els.inputTxtFile = document.getElementById('inputTxtFile');
     els.txtDropzoneText = document.getElementById('txtDropzoneText');
     els.txtParsedPills = document.getElementById('txtParsedPills');
@@ -205,6 +207,7 @@
 
     // Modal Fotos General
     els.modalFotosGeneral = document.getElementById('modalFotosGeneral');
+    els.genFotoUploadBlock = document.getElementById('genFotoUploadBlock');
     els.genFotoDesc = document.getElementById('genFotoDesc');
     els.lblGenCamBtn = document.getElementById('lblGenCamBtn');
     els.inputGenCam = document.getElementById('inputGenCam');
@@ -228,17 +231,14 @@
   }
 
   function bindEvents() {
-    // Sincronizar ícono inicial del tema
     applyTheme(document.documentElement.getAttribute('data-theme') || 'light');
     els.btnThemeToggle.addEventListener('click', toggleThemeManual);
 
-    // Chip de Responsable
     els.btnUserChip.addEventListener('click', function () {
       openResponsableModal(null);
     });
     els.formResponsable.addEventListener('submit', handleResponsableSubmit);
 
-    // Navegación entre páginas (Dock móvil/tablet + Nav escritorio)
     els.allNavButtons.forEach(function (btn) {
       btn.addEventListener('click', function () {
         if (btn.disabled) return;
@@ -249,8 +249,9 @@
     // Home y Nuevo Inventario
     els.btnRefreshHome.addEventListener('click', refreshInitialData);
     els.btnOpenNewInv.addEventListener('click', openNewInventoryModal);
-    els.selectProyecto.addEventListener('change', updateDriveHintText);
-    els.inputFechaInv.addEventListener('change', updateDriveHintText);
+    els.selectProyecto.addEventListener('change', function () {
+      els.autoMatchedProjectHint.classList.add('hidden');
+    });
     els.inputTxtFile.addEventListener('change', handleTxtSelected);
     els.formNuevoInventario.addEventListener('submit', handleCreateInventarioSubmit);
     els.btnQuickCreateProject.addEventListener('click', function () {
@@ -334,7 +335,7 @@
       renderItemsView();
     });
 
-    // Interacción en listado móvil y tabla escritorio (abrir detalle o check rápido)
+    // Listado de ítems
     els.mobileCardsContainer.addEventListener('click', handleItemListClick);
     els.desktopTableBody.addEventListener('click', handleItemListClick);
 
@@ -344,6 +345,10 @@
     els.btnModeNoContable.addEventListener('click', function () { setDetailMode('NO_CONTABLE'); });
     els.detailInputCantidad.addEventListener('input', handleDetailCantidadInput);
     els.detailInputObs.addEventListener('input', handleDetailObsInput);
+    els.detailCheckVencimiento.addEventListener('change', handleDetailVencCheckChange);
+    els.detailInputVencimiento.addEventListener('change', handleDetailVencDateChange);
+    els.detailInputVencimiento.addEventListener('input', handleDetailVencDateChange);
+
     els.inputItemCam.addEventListener('change', function () {
       uploadPhotosForCurrentItem(els.inputItemCam.files);
       els.inputItemCam.value = '';
@@ -359,8 +364,9 @@
       flushSyncNow();
     });
 
-    // Acciones superiores en Conteo (Fotos generales, Ítem extra, PDF)
+    // Acciones superiores en Conteo
     els.btnOpenGeneralPhotos.addEventListener('click', function () {
+      els.genFotoUploadBlock.classList.toggle('hidden', isReadOnly());
       renderGeneralPhotosList();
       openModal('modalFotosGeneral');
     });
@@ -377,7 +383,6 @@
     els.formItemExtra.addEventListener('submit', handleAddExtraItemSubmit);
     els.btnFinishPdf.addEventListener('click', handleFinishPdfClick);
 
-    // Cerrar modales por botón X o tocando el fondo oscuro
     document.querySelectorAll('[data-close]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         const targetModal = btn.dataset.close;
@@ -397,8 +402,19 @@
   }
 
   // =========================================================
-  // UTILIDADES GENERALES Y RESPONSABLE
+  // UTILIDADES GENERALES, SOLO LECTURA Y VENCIMIENTO
   // =========================================================
+  function isReadOnly() {
+    return Boolean(state.activeInventario && state.activeInventario.estado === 'Finalizado');
+  }
+
+  function isItemExpired(it) {
+    if (!it || !it.tieneVencimiento || !it.fechaVencimiento) return false;
+    const invDate = state.activeInventario ? String(state.activeInventario.fechaInventario || '').substring(0, 10) : '';
+    const expDate = String(it.fechaVencimiento || '').substring(0, 10);
+    return Boolean(invDate && expDate && expDate < invDate);
+  }
+
   function initDefaultDate() {
     const now = new Date();
     const yyyy = now.getFullYear();
@@ -509,6 +525,10 @@
     const hasObs = Boolean(String(it.observacion || '').trim());
     const hasFoto = Number(it.fotosCount || 0) > 0;
 
+    if (it.tieneVencimiento && !String(it.fechaVencimiento || '').trim()) {
+      return 'FECHA_VENC';
+    }
+
     if (it.noContable || it.estadoItem === 'NO_CONTABLE') {
       if (!hasObs && !hasFoto) return 'OBS_Y_FOTO';
       if (!hasObs) return 'OBS';
@@ -526,7 +546,7 @@
   // =========================================================
   async function refreshInitialData() {
     try {
-      els.homeEmptyText.textContent = 'Sincronizando con Google Sheets...';
+      els.homeEmptyText.textContent = 'Sincronizando...';
       const res = await Api.getInitData();
       state.proyectos = res.proyectos || [];
       state.inventarios = res.inventarios || [];
@@ -568,8 +588,7 @@
     }
 
     document.querySelectorAll('[data-open-inv]').forEach(function (card) {
-      card.addEventListener('click', function (e) {
-        if (e.target.closest('a')) return; // permitir clic en enlaces externos sin abrir conteo
+      card.addEventListener('click', function () {
         openInventarioById(card.dataset.openInv);
       });
     });
@@ -579,17 +598,6 @@
     const total = Number(inv.totalItems || 0);
     const rev = Number(inv.itemsRevisados || 0);
     const pct = total > 0 ? Math.round((rev / total) * 100) : 0;
-
-    const extLinks = [];
-    if (inv.pdfUrl) {
-      extLinks.push('<a href="' + escapeHtml(inv.pdfUrl) + '" target="_blank" rel="noopener" class="mini-ext-link">PDF</a>');
-    }
-    if (inv.spreadsheetInvUrl) {
-      extLinks.push('<a href="' + escapeHtml(inv.spreadsheetInvUrl) + '" target="_blank" rel="noopener" class="mini-ext-link">Sheet</a>');
-    }
-    if (inv.carpetaMesUrl) {
-      extLinks.push('<a href="' + escapeHtml(inv.carpetaMesUrl) + '" target="_blank" rel="noopener" class="mini-ext-link">Drive</a>');
-    }
 
     return '<article class="home-card glass-card" data-open-inv="' + escapeHtml(inv.idInventario) + '">' +
       '<div class="home-card-top">' +
@@ -603,12 +611,11 @@
         '<div class="mini-track"><div class="mini-fill ' + (isDone ? 'done' : '') + '" style="width:' + pct + '%"></div></div>' +
         '<span class="mini-pct">' + rev + ' / ' + total + '</span>' +
       '</div>' +
-      (extLinks.length ? '<div class="home-card-links">' + extLinks.join('') + '</div>' : '') +
     '</article>';
   }
 
   // =========================================================
-  // PROYECTOS INTUITIVOS (CREAR / EDITAR CON UN TOQUE)
+  // PROYECTOS INTUITIVOS
   // =========================================================
   function renderProjectsGrid() {
     if (state.proyectos.length === 0) {
@@ -620,9 +627,6 @@
       const stagesHtml = (p.etapas || []).map(function (et) {
         return '<span class="stage-pill">' + escapeHtml(et) + '</span>';
       }).join('');
-      const driveBtn = p.carpetaUrl
-        ? '<a href="' + escapeHtml(p.carpetaUrl) + '" target="_blank" rel="noopener" class="mini-ext-link">Carpeta Drive</a>'
-        : '';
 
       return '<article class="home-card glass-card" data-edit-project="' + escapeHtml(p.idProyecto) + '">' +
         '<div class="home-card-top">' +
@@ -632,13 +636,11 @@
           '</div>' +
         '</div>' +
         '<div class="stage-pills-row">' + stagesHtml + '</div>' +
-        (driveBtn ? '<div class="home-card-links">' + driveBtn + '</div>' : '') +
       '</article>';
     }).join('');
 
     els.projectsGrid.querySelectorAll('[data-edit-project]').forEach(function (card) {
-      card.addEventListener('click', function (e) {
-        if (e.target.closest('a')) return;
+      card.addEventListener('click', function () {
         const proy = state.proyectos.find(function (x) { return x.idProyecto === card.dataset.editProject; });
         if (proy) {
           state.returnToNewInvAfterProject = false;
@@ -652,13 +654,12 @@
     const prev = els.selectProyecto.value;
     let html = '<option value="">Selecciona un proyecto...</option>';
     state.proyectos.forEach(function (p) {
-      html += '<option value="' + escapeHtml(p.idProyecto) + '">' + escapeHtml(p.nombre) + ' (' + escapeHtml(p.etapas.join(', ')) + ')</option>';
+      html += '<option value="' + escapeHtml(p.idProyecto) + '">' + escapeHtml(p.nombre) + '</option>';
     });
     els.selectProyecto.innerHTML = html;
     if (prev && state.proyectos.some(function (p) { return p.idProyecto === prev; })) {
       els.selectProyecto.value = prev;
     }
-    updateDriveHintText();
   }
 
   function openProjectModal(existingProject, txtHint) {
@@ -745,7 +746,6 @@
       if (state.returnToNewInvAfterProject) {
         state.returnToNewInvAfterProject = false;
         els.selectProyecto.value = res.proyecto.idProyecto;
-        updateDriveHintText();
         openModal('modalNuevoInventario');
       }
     } catch (err) {
@@ -757,24 +757,20 @@
   }
 
   // =========================================================
-  // CREACIÓN DE NUEVO INVENTARIO Y LECTURA DEL TXT
+  // CREACIÓN DE NUEVO INVENTARIO Y AUTO-IDENTIFICACIÓN DEL TXT
   // =========================================================
   function openNewInventoryModal() {
     ensureResponsable(function () {
-      updateDriveHintText();
+      els.autoMatchedProjectHint.classList.add('hidden');
       openModal('modalNuevoInventario');
     });
-  }
-
-  function updateDriveHintText() {
-    const proy = state.proyectos.find(function (p) { return p.idProyecto === els.selectProyecto.value; });
-    const name = proy ? proy.nombre : 'Proyecto';
-    els.driveFolderHint.textContent = 'Drive: ' + Api.buildDrivePathPreview(name, els.inputFechaInv.value);
   }
 
   async function handleTxtSelected() {
     const file = els.inputTxtFile.files && els.inputTxtFile.files[0];
     state.parsedTxtCache = null;
+    els.autoMatchedProjectHint.classList.add('hidden');
+
     if (!file) {
       els.txtDropzoneText.textContent = 'Toca para seleccionar el archivo .txt';
       els.txtParsedPills.classList.add('hidden');
@@ -792,19 +788,19 @@
       els.txtDropzoneText.textContent = file.name;
       els.txtParsedPills.innerHTML =
         '<span class="info-pill">' + res.parsed.totalValid + ' ítems</span>' +
-        '<span class="info-pill">' + escapeHtml(res.parsed.etapasDetectadas.join(' · ') || 'General') + '</span>' +
+        '<span class="info-pill">Etapas en TXT: ' + escapeHtml(res.parsed.etapasDetectadas.join(' · ') || 'General') + '</span>' +
         '<span class="info-pill">' + res.parsed.discarded90s + ' fam. 90s omitidas</span>';
       els.txtParsedPills.classList.remove('hidden');
 
-      // Autoseleccionar proyecto si coincide por nombre
-      if (!els.selectProyecto.value && res.parsed.proyectoSugerido) {
-        const match = state.proyectos.find(function (p) {
-          return p.nombre.toLowerCase() === res.parsed.proyectoSugerido.toLowerCase();
-        });
-        if (match) {
-          els.selectProyecto.value = match.idProyecto;
-          updateDriveHintText();
-        }
+      // Identificación automática del proyecto sin importar si trae menos o más etapas
+      const matched = TxtParser.matchExistingProject(res.parsed, state.proyectos);
+      if (matched) {
+        els.selectProyecto.value = matched.idProyecto;
+        els.autoMatchedProjectHint.textContent = '✓ Proyecto identificado automáticamente desde el TXT';
+        els.autoMatchedProjectHint.classList.remove('hidden');
+      } else if (res.parsed.proyectoSugerido) {
+        els.autoMatchedProjectHint.textContent = 'Proyecto en TXT: "' + res.parsed.proyectoSugerido + '" (pulsa "+ Crear proyecto" si es nuevo)';
+        els.autoMatchedProjectHint.classList.remove('hidden');
       }
     } catch (err) {
       showToast('Archivo TXT inválido: ' + err.message, 'error');
@@ -831,7 +827,7 @@
 
     try {
       els.btnSubmitNuevoInv.disabled = true;
-      els.btnSubmitNuevoInv.textContent = 'Preparando carpetas en Drive...';
+      els.btnSubmitNuevoInv.textContent = 'Creando inventario...';
 
       const res = await Api.createInventario({
         idProyecto: proy.idProyecto,
@@ -848,6 +844,7 @@
       initDefaultDate();
       els.txtDropzoneText.textContent = 'Toca para seleccionar el archivo .txt';
       els.txtParsedPills.classList.add('hidden');
+      els.autoMatchedProjectHint.classList.add('hidden');
       state.parsedTxtCache = null;
 
       await refreshInitialData();
@@ -869,7 +866,7 @@
   }
 
   function markItemChanged() {
-    if (!state.activeInventario) return;
+    if (!state.activeInventario || isReadOnly()) return;
     state.editVersion++;
     Api.saveLocalDraft(state.activeInventario.idInventario, state.activeItems);
     renderConteoProgress();
@@ -882,6 +879,7 @@
   }
 
   async function flushSyncNow() {
+    if (isReadOnly()) return;
     clearTimeout(state.syncTimer);
     if (state.editVersion > state.syncedVersion) {
       await runBackgroundSync();
@@ -889,7 +887,7 @@
   }
 
   async function runBackgroundSync() {
-    if (!state.activeInventario) return;
+    if (!state.activeInventario || isReadOnly()) return;
     if (state.isSyncing) return;
     if (state.editVersion === state.syncedVersion) {
       setSyncPillState('Sincronizado', '');
@@ -911,7 +909,6 @@
 
       state.syncedVersion = Math.max(state.syncedVersion, versionToSync);
 
-      // Actualizar contadores locales del listado Home
       const homeEntry = state.inventarios.find(function (i) { return i.idInventario === invId; });
       if (homeEntry) {
         homeEntry.totalItems = res.totalItems;
@@ -924,10 +921,10 @@
         setSyncPillState('Sincronizado', '');
       }
     } catch (err) {
-      setSyncPillState('Guardado en dispositivo', 'error');
+      setSyncPillState('Guardado local', 'error');
     } finally {
       state.isSyncing = false;
-      if (state.editVersion > state.syncedVersion) {
+      if (state.editVersion > state.syncedVersion && !isReadOnly()) {
         clearTimeout(state.syncTimer);
         state.syncTimer = setTimeout(runBackgroundSync, 1200);
       }
@@ -935,7 +932,7 @@
   }
 
   // =========================================================
-  // VISTA DE CONTEO: FILTRO ÚNICO, TARJETAS Y TABLA PC
+  // VISTA DE CONTEO / VISUALIZACIÓN
   // =========================================================
   async function openInventarioById(idInventario) {
     try {
@@ -944,20 +941,26 @@
       state.activeInventario = res.inventario;
       state.activeItems = (res.items || []).map(function (it) {
         it.noContable = Boolean(it.noContable || it.estadoItem === 'NO_CONTABLE');
+        it.tieneVencimiento = Boolean(it.tieneVencimiento || it.fechaVencimiento);
+        it.fechaVencimiento = it.fechaVencimiento ? String(it.fechaVencimiento).substring(0, 10) : '';
         return it;
       });
       state.activeFotos = res.fotos || [];
       state.editVersion = 0;
       state.syncedVersion = 0;
 
-      // Restaurar automáticamente borrador local si quedó pendiente por caída de señal
-      const draft = Api.getLocalDraft(idInventario);
-      if (draft && Array.isArray(draft.items) && draft.items.length > 0 && Api.isRemoteMode()) {
-        state.activeItems = draft.items;
-        state.editVersion = 1;
-        setTimeout(runBackgroundSync, 800);
+      if (isReadOnly()) {
+        Api.clearLocalDraft(idInventario);
+        setSyncPillState('Finalizado · Solo lectura', 'readonly');
       } else {
-        setSyncPillState('Sincronizado', '');
+        const draft = Api.getLocalDraft(idInventario);
+        if (draft && Array.isArray(draft.items) && draft.items.length > 0 && Api.isRemoteMode()) {
+          state.activeItems = draft.items;
+          state.editVersion = 1;
+          setTimeout(runBackgroundSync, 800);
+        } else {
+          setSyncPillState('Sincronizado', '');
+        }
       }
 
       els.desktopNavConteo.disabled = false;
@@ -979,21 +982,17 @@
   function renderConteoHeader() {
     const inv = state.activeInventario;
     if (!inv) return;
+    const readOnly = isReadOnly();
+
     els.activeInvProject.textContent = inv.nombreProyecto;
     els.activeInvDate.textContent = formatDateDdMmYyyy(inv.fechaInventario);
     els.generalPhotosCount.textContent = String(state.activeFotos.length);
 
-    const links = [];
-    if (inv.carpetaMesUrl) {
-      links.push('<a href="' + escapeHtml(inv.carpetaMesUrl) + '" target="_blank" rel="noopener">Drive</a>');
+    els.btnOpenExtraItem.classList.toggle('hidden', readOnly);
+    els.btnFinishPdf.classList.toggle('hidden', readOnly);
+    if (readOnly) {
+      setSyncPillState('Finalizado · Solo lectura', 'readonly');
     }
-    if (inv.spreadsheetInvUrl) {
-      links.push('<a href="' + escapeHtml(inv.spreadsheetInvUrl) + '" target="_blank" rel="noopener">Sheet</a>');
-    }
-    if (inv.pdfUrl) {
-      links.push('<a href="' + escapeHtml(inv.pdfUrl) + '" target="_blank" rel="noopener">PDF</a>');
-    }
-    els.activeQuickLinks.innerHTML = links.length ? ('· ' + links.join(' · ')) : '';
   }
 
   function renderConteoProgress() {
@@ -1143,30 +1142,26 @@
     });
   }
 
-  /**
-   * Calcula etiqueta minimalista de cantidad:
-   * - Pendiente: "15 UN"
-   * - Conforme: "✔ 15 UN"
-   * - Diferencia: "12 / 15 UN"
-   * - No contable: "No contable"
-   */
   function getQtyDisplayInfo(it) {
     const missing = getMissingRequirement(it);
     const dispStr = formatNumber(it.disponible) + ' ' + it.un;
+    const expiredSuffix = isItemExpired(it)
+      ? (' · Vencido el ' + formatDateDdMmYyyy(it.fechaVencimiento))
+      : '';
 
     if (it.noContable || it.estadoItem === 'NO_CONTABLE') {
       return {
         text: 'No contable',
         cls: missing ? 'st-alert' : 'st-nc',
-        statusNote: missing ? 'Falta foto u observación' : (it.observacion || 'No contable')
+        statusNote: (missing ? 'Falta requisito obligatorio' : (it.observacion || 'No contable')) + expiredSuffix
       };
     }
 
     if (it.conforme || it.estadoItem === 'CONFORME') {
       return {
         text: '✔ ' + dispStr,
-        cls: 'st-ok',
-        statusNote: it.observacion || 'Conforme'
+        cls: missing ? 'st-alert' : 'st-ok',
+        statusNote: (missing === 'FECHA_VENC' ? 'Selecciona fecha de vencimiento' : (it.observacion || 'Conforme')) + expiredSuffix
       };
     }
 
@@ -1179,21 +1174,22 @@
       return {
         text: cantStr + ' / ' + dispStr,
         cls: missing ? 'st-alert' : 'st-diff',
-        statusNote: missing ? ('Falta observación (' + difLabel + ')') : (difLabel + (it.observacion ? ' · ' + it.observacion : ''))
+        statusNote: (missing ? ('Falta dato (' + difLabel + ')') : (difLabel + (it.observacion ? ' · ' + it.observacion : ''))) + expiredSuffix
       };
     }
 
     return {
       text: dispStr,
-      cls: '',
-      statusNote: 'Pendiente'
+      cls: missing ? 'st-alert' : '',
+      statusNote: 'Pendiente' + expiredSuffix
     };
   }
 
   function buildCheckButtonHtml(it) {
     const isChecked = Boolean(it.conforme);
+    const ro = isReadOnly();
     return '<button type="button" class="quick-check-btn ' + (isChecked ? 'checked' : '') + '" ' +
-      'data-quick-check="' + it.filaIdx + '" title="Marcar conforme">' +
+      'data-quick-check="' + it.filaIdx + '" ' + (ro ? 'disabled' : '') + ' title="' + (ro ? 'Solo lectura' : 'Marcar conforme') + '">' +
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6">' +
         '<polyline points="20 6 9 17 4 12"/>' +
       '</svg>' +
@@ -1210,15 +1206,16 @@
       return;
     }
 
-    // 1. Tarjetas minimalistas (Celular y Tablet)
     const cardsHtml = filtered.map(function (it) {
       const qInfo = getQtyDisplayInfo(it);
+      const expDot = isItemExpired(it) ? '<span class="exp-mini-tag">Vencido</span>' : '';
       return '<div class="item-card glass-card" data-item-idx="' + it.filaIdx + '">' +
         '<div class="item-card-main">' +
           '<p class="item-card-desc">' + escapeHtml(it.descripcion) + '</p>' +
           '<div class="item-card-sub">' +
             '<span class="mono-code">' + escapeHtml(it.codigo) + '</span>' +
             (it.etapa ? '<span class="mini-stage">' + escapeHtml(it.etapa) + '</span>' : '') +
+            expDot +
           '</div>' +
         '</div>' +
         '<div class="item-card-right">' +
@@ -1229,7 +1226,6 @@
     });
     els.mobileCardsContainer.innerHTML = cardsHtml.join('');
 
-    // 2. Tabla minimalista Glassmorphism (Escritorio)
     const rowsHtml = filtered.map(function (it) {
       const qInfo = getQtyDisplayInfo(it);
       return '<tr data-item-idx="' + it.filaIdx + '">' +
@@ -1251,10 +1247,10 @@
   }
 
   function handleItemListClick(e) {
-    // 1. ¿Tocó el botón de Check Rápido?
     const checkBtn = e.target.closest('[data-quick-check]');
     if (checkBtn) {
       e.stopPropagation();
+      if (isReadOnly()) return;
       const idx = checkBtn.dataset.quickCheck;
       ensureResponsable(function () {
         toggleQuickConforme(idx);
@@ -1262,17 +1258,21 @@
       return;
     }
 
-    // 2. ¿Tocó la tarjeta o fila para abrir la Ficha de Conteo?
     const holder = e.target.closest('[data-item-idx]');
     if (holder) {
       const idx = Number(holder.dataset.itemIdx);
-      ensureResponsable(function () {
+      if (isReadOnly()) {
         openItemDetailSheet(idx);
-      });
+      } else {
+        ensureResponsable(function () {
+          openItemDetailSheet(idx);
+        });
+      }
     }
   }
 
   function toggleQuickConforme(filaIdx) {
+    if (isReadOnly()) return;
     const item = findItemByIdx(filaIdx);
     if (!item) return;
 
@@ -1293,9 +1293,6 @@
     markItemChanged();
   }
 
-  /**
-   * Refresca únicamente la tarjeta y fila de un ítem sin reconstruir toda la lista
-   */
   function refreshSingleItemDom(item) {
     const qInfo = getQtyDisplayInfo(item);
 
@@ -1303,11 +1300,20 @@
     if (card) {
       const pill = card.querySelector('.qty-pill');
       const chk = card.querySelector('.quick-check-btn');
+      const sub = card.querySelector('.item-card-sub');
       if (pill) {
         pill.className = 'qty-pill ' + qInfo.cls;
         pill.textContent = qInfo.text;
       }
       if (chk) chk.classList.toggle('checked', Boolean(item.conforme));
+      if (sub) {
+        const existingExp = sub.querySelector('.exp-mini-tag');
+        if (isItemExpired(item) && !existingExp) {
+          sub.insertAdjacentHTML('beforeend', '<span class="exp-mini-tag">Vencido</span>');
+        } else if (!isItemExpired(item) && existingExp) {
+          existingExp.remove();
+        }
+      }
     }
 
     const row = els.desktopTableBody.querySelector('[data-item-idx="' + item.filaIdx + '"]');
@@ -1325,7 +1331,7 @@
   }
 
   // =========================================================
-  // FICHA DESLIZABLE DEL ÍTEM (CON ANTERIOR / SIGUIENTE)
+  // FICHA DESLIZABLE DEL ÍTEM (CON VENCIMIENTO Y SOLO LECTURA)
   // =========================================================
   function openItemDetailSheet(filaIdx) {
     const item = findItemByIdx(filaIdx);
@@ -1369,11 +1375,15 @@
         : '';
     }
 
+    els.detailCheckVencimiento.checked = Boolean(item.tieneVencimiento);
+    els.detailInputVencimiento.value = item.fechaVencimiento || '';
+
     syncDetailControlsVisual(item);
     renderDetailItemPhotos(item);
   }
 
   function setDetailMode(mode) {
+    if (isReadOnly()) return;
     const item = findItemByIdx(state.detailFilaIdx);
     if (!item) return;
     state.detailMode = mode;
@@ -1396,7 +1406,6 @@
         els.detailInputObs.focus();
       }
     } else {
-      // CONTAR / OTRA CANTIDAD
       item.conforme = false;
       item.noContable = false;
       if (item.cantidad === item.disponible) {
@@ -1414,6 +1423,7 @@
   }
 
   function handleDetailCantidadInput() {
+    if (isReadOnly()) return;
     const item = findItemByIdx(state.detailFilaIdx);
     if (!item || item.noContable) return;
 
@@ -1441,6 +1451,7 @@
   }
 
   function handleDetailObsInput() {
+    if (isReadOnly()) return;
     const item = findItemByIdx(state.detailFilaIdx);
     if (!item) return;
     item.observacion = els.detailInputObs.value;
@@ -1449,19 +1460,57 @@
     markItemChanged();
   }
 
+  function handleDetailVencCheckChange() {
+    if (isReadOnly()) return;
+    const item = findItemByIdx(state.detailFilaIdx);
+    if (!item) return;
+
+    item.tieneVencimiento = els.detailCheckVencimiento.checked;
+    if (!item.tieneVencimiento) {
+      item.fechaVencimiento = '';
+      els.detailInputVencimiento.value = '';
+    } else {
+      setTimeout(function () { els.detailInputVencimiento.focus(); }, 40);
+    }
+
+    syncDetailControlsVisual(item);
+    refreshSingleItemDom(item);
+    markItemChanged();
+  }
+
+  function handleDetailVencDateChange() {
+    if (isReadOnly()) return;
+    const item = findItemByIdx(state.detailFilaIdx);
+    if (!item) return;
+
+    item.fechaVencimiento = els.detailInputVencimiento.value;
+    syncDetailControlsVisual(item);
+    refreshSingleItemDom(item);
+    markItemChanged();
+  }
+
   function syncDetailControlsVisual(item) {
+    const ro = isReadOnly();
+
     els.btnModeConforme.className = 'mode-btn' + (state.detailMode === 'CONFORME' ? ' active-ok' : '');
     els.btnModeContar.className = 'mode-btn' + (state.detailMode === 'CONTAR' ? ' active-diff' : '');
     els.btnModeNoContable.className = 'mode-btn' + (state.detailMode === 'NO_CONTABLE' ? ' active-nc' : '');
+
+    els.btnModeConforme.disabled = ro;
+    els.btnModeContar.disabled = ro;
+    els.btnModeNoContable.disabled = ro;
+    els.detailInputObs.disabled = ro;
+    els.detailCheckVencimiento.disabled = ro;
+    els.detailInputVencimiento.disabled = ro;
+    els.detailPhotoActionsWrap.classList.toggle('hidden', ro);
 
     if (state.detailMode === 'NO_CONTABLE') {
       els.detailCantidadBlock.classList.add('hidden');
     } else {
       els.detailCantidadBlock.classList.remove('hidden');
-      els.detailInputCantidad.disabled = (state.detailMode === 'CONFORME');
+      els.detailInputCantidad.disabled = ro || (state.detailMode === 'CONFORME');
     }
 
-    // Diferencia en vivo (# Faltante(s) / # Sobrante(s))
     if (item.conforme) {
       els.detailDiffBadge.textContent = 'Cantidad exacta';
       els.detailDiffBadge.className = 'diff-chip ok';
@@ -1481,9 +1530,19 @@
       els.detailDiffBadge.textContent = '';
     }
 
+    // Visualización de Fecha de vencimiento
+    els.detailVencimientoWrap.classList.toggle('hidden', !item.tieneVencimiento);
+    if (isItemExpired(item)) {
+      els.detailExpiredBadge.textContent = 'Producto vencido el ' + formatDateDdMmYyyy(item.fechaVencimiento);
+      els.detailExpiredBadge.classList.remove('hidden');
+    } else {
+      els.detailExpiredBadge.classList.add('hidden');
+    }
+
     const missing = getMissingRequirement(item);
-    els.detailObsReqTag.classList.toggle('hidden', !(missing === 'OBS' || missing === 'OBS_Y_FOTO'));
-    els.detailFotoReqTag.classList.toggle('hidden', !(missing === 'FOTO' || missing === 'OBS_Y_FOTO'));
+    els.detailObsReqTag.classList.toggle('hidden', ro || !(missing === 'OBS' || missing === 'OBS_Y_FOTO'));
+    els.detailFotoReqTag.classList.toggle('hidden', ro || !(missing === 'FOTO' || missing === 'OBS_Y_FOTO'));
+    els.detailVencReqTag.classList.toggle('hidden', ro || missing !== 'FECHA_VENC');
   }
 
   function navigateDetailItem(direction) {
@@ -1499,6 +1558,7 @@
   // REGISTRO FOTOGRÁFICO (POR ÍTEM Y GENERAL)
   // =========================================================
   async function uploadPhotosForCurrentItem(files) {
+    if (isReadOnly()) return;
     if (!files || files.length === 0 || !state.activeInventario) return;
     const item = findItemByIdx(state.detailFilaIdx);
     if (!item) return;
@@ -1527,7 +1587,7 @@
       syncDetailControlsVisual(item);
       refreshSingleItemDom(item);
       markItemChanged();
-      showToast('Foto guardada en Drive', 'success');
+      showToast('Foto guardada', 'success');
     } catch (err) {
       showToast('Error al subir foto: ' + err.message, 'error');
     } finally {
@@ -1548,14 +1608,12 @@
     }
 
     els.detailItemPhotosList.innerHTML = itemPhotos.map(function (f, i) {
-      if (f.driveFileUrl) {
-        return '<a href="' + escapeHtml(f.driveFileUrl) + '" target="_blank" rel="noopener" class="photo-chip">Foto ' + (i + 1) + ' ↗</a>';
-      }
       return '<span class="photo-chip">Foto ' + (i + 1) + '</span>';
     }).join('');
   }
 
   async function uploadGeneralPhotos(files) {
+    if (isReadOnly()) return;
     if (!files || files.length === 0 || !state.activeInventario) return;
     const responsable = getResponsable() || 'Usuario';
     const desc = els.genFotoDesc.value.trim();
@@ -1595,9 +1653,6 @@
     }
 
     els.generalPhotosGallery.innerHTML = state.activeFotos.slice().reverse().map(function (f) {
-      const link = f.driveFileUrl
-        ? '<a href="' + escapeHtml(f.driveFileUrl) + '" target="_blank" rel="noopener" class="mini-ext-link">Abrir</a>'
-        : '';
       return '<div class="item-card glass-card" style="padding:10px 12px;cursor:default;">' +
         '<div class="item-card-main">' +
           '<p class="item-card-desc">' + escapeHtml(f.descripcionFoto || f.nombreArchivo) + '</p>' +
@@ -1606,7 +1661,6 @@
             (f.etapa ? '<span class="mini-stage">' + escapeHtml(f.etapa) + '</span>' : '') +
           '</div>' +
         '</div>' +
-        link +
       '</div>';
     }).join('');
   }
@@ -1615,6 +1669,7 @@
   // ÍTEM EXTRA Y GENERACIÓN DE PDF EN GOOGLE DRIVE
   // =========================================================
   function openExtraItemModal() {
+    if (isReadOnly()) return;
     ensureResponsable(function () {
       els.formItemExtra.reset();
       els.extraEtapa.value = state.filters.etapa || (state.activeItems[0] && state.activeItems[0].etapa) || 'E1';
@@ -1625,6 +1680,8 @@
 
   function handleAddExtraItemSubmit(e) {
     e.preventDefault();
+    if (isReadOnly()) return;
+
     const maxIdx = state.activeItems.reduce(function (acc, it) {
       return Math.max(acc, Number(it.filaIdx || 0));
     }, 0);
@@ -1648,7 +1705,9 @@
       diferencia: isNaN(cant) ? 0 : cant,
       observacion: els.extraObservacion.value.trim(),
       fotosCount: 0,
-      esExtra: true
+      esExtra: true,
+      tieneVencimiento: false,
+      fechaVencimiento: ''
     };
 
     state.activeItems.unshift(nuevo);
@@ -1660,10 +1719,10 @@
   }
 
   async function handleFinishPdfClick() {
-    if (!state.activeInventario) return;
+    if (!state.activeInventario || isReadOnly()) return;
 
     ensureResponsable(async function (responsable) {
-      // 1. Verificar ítems incompletos (diferencias sin obs o no contables sin obs/foto)
+      // 1. Verificar ítems incompletos (diferencias sin obs, no contables sin obs/foto, o check vencimiento sin fecha)
       const incompletos = state.activeItems.filter(function (it) {
         return Boolean(getMissingRequirement(it));
       });
@@ -1673,14 +1732,14 @@
         state.filters.estado = 'SIN_REQ';
         updateFilterUiState();
         renderItemsView();
-        showToast('Completa la observación o foto en ' + incompletos.length + ' ítem(s) resaltado(s).', 'error');
+        showToast('Completa los datos pendientes en ' + incompletos.length + ' ítem(s) resaltado(s).', 'error');
         return;
       }
 
-      // 2. Confirmar si aún quedan ítems pendientes
+      // 2. Mensaje de advertencia si aún faltan elementos por contar
       const pendientes = state.activeItems.filter(function (it) { return it.estadoItem === 'PENDIENTE'; });
       if (pendientes.length > 0) {
-        const ok = confirm('Quedan ' + pendientes.length + ' ítem(s) pendientes sin contar.\n¿Generar el PDF en Google Drive de todas formas?');
+        const ok = confirm('Atención: Faltan ' + pendientes.length + ' elemento(s) por revisar.\n¿Deseas finalizar el inventario y generar el PDF de todas formas?');
         if (!ok) return;
       }
 
@@ -1688,7 +1747,7 @@
         els.btnFinishPdf.disabled = true;
         setSyncPillState('Generando PDF...', 'syncing');
 
-        const res = await Api.generarPdf({
+        await Api.generarPdf({
           idInventario: state.activeInventario.idInventario,
           responsable: responsable,
           items: state.activeItems
@@ -1696,12 +1755,11 @@
 
         state.syncedVersion = state.editVersion;
         state.activeInventario.estado = 'Finalizado';
-        if (res.pdfUrl) state.activeInventario.pdfUrl = res.pdfUrl;
 
-        setSyncPillState('PDF en Drive', '');
         renderConteoHeader();
+        renderItemsView();
         await refreshInitialData();
-        showToast('PDF guardado en la carpeta del mes en Google Drive.', 'success');
+        showToast('Inventario finalizado y PDF guardado en Google Drive.', 'success');
       } catch (err) {
         setSyncPillState('Error PDF', 'error');
         showToast(err.message, 'error');

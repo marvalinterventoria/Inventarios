@@ -143,6 +143,14 @@
           </div>
 
           <div class="conteo-actions">
+            <button type="button" id="btnOpenFamilias" class="btn-glass btn-compact" title="Habilitar o deshabilitar familias e ítems puntuales">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/>
+                <line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>
+              </svg>
+              <span>Familias</span>
+            </button>
+
             <button type="button" id="btnOpenGeneralPhotos" class="btn-glass btn-compact" title="Registro fotográfico">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
@@ -238,6 +246,7 @@
               <button type="button" class="pill-opt" data-estado="DIFERENCIA">Con diferencia</button>
               <button type="button" class="pill-opt" data-estado="NO_CONTABLE">No contables</button>
               <button type="button" class="pill-opt" data-estado="SIN_REQ">Incompletos</button>
+              <button type="button" class="pill-opt" data-estado="EXCLUIDO">Deshabilitados</button>
             </div>
           </div>
 
@@ -258,9 +267,10 @@
         <div id="activeFilterChips" class="active-filter-chips hidden"></div>
       </div>
 
-      <!-- INDICADOR FLOTANTE DE LETRA EN LA BARRA DE SCROLL -->
-      <div id="alphaScrollTrack" class="alpha-scroll-track hidden" aria-hidden="true">
-        <div id="alphaScrollBubble" class="alpha-scroll-bubble">A</div>
+      <!-- INDICADOR INTERACTIVO DE LETRA EN LA BARRA DE SCROLL (TOCAR PARA SALTAR A OTRA LETRA) -->
+      <div id="alphaScrollTrack" class="alpha-scroll-track hidden">
+        <button type="button" id="alphaScrollBubble" class="alpha-scroll-bubble" title="Toca para ir a una letra">A</button>
+        <div id="alphaLetterPopover" class="alpha-letter-popover glass-modal-surface hidden" aria-label="Seleccionar letra"></div>
       </div>
 
       <!-- LISTADO DE TARJETAS MINIMALISTAS (MÓVIL Y TABLET) -->
@@ -715,6 +725,23 @@
         <button type="button" id="btnSwitchCameraFacing" class="btn-glass">Girar</button>
         <button type="button" id="btnShutterCapture" class="btn-accent shutter-btn">Capturar foto</button>
       </div>
+    </div>
+  </div>
+
+  <!-- ==========================================
+       MODAL 8: GESTIÓN DE FAMILIAS Y EXCEPCIONES POR ÍTEM
+       ========================================== -->
+  <div id="modalFamilias" class="modal-overlay hidden">
+    <div class="sheet-card glass-modal-surface">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-top">
+        <h3>Familias del Inventario</h3>
+        <button type="button" class="icon-close" data-close="modalFamilias">&times;</button>
+      </div>
+      <p class="muted-xs" style="margin-bottom:12px;">
+        Deshabilita las familias que no se contabilizarán completas. Dentro de una familia deshabilitada puedes elegir ítems puntuales para contarlos.
+      </p>
+      <div id="familiasManagerList" class="familias-manager-list"></div>
     </div>
   </div>
 

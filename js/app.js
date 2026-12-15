@@ -21,6 +21,8 @@
     detailFilaIdx: null,
     detailMode: 'CONTAR',
     scrollBubbleHideTimer: null,
+    expandedFamExceptionsCod: '',
+    famExceptionSearch: '',
 
     filters: {
       query: '',
@@ -55,6 +57,7 @@
     cacheDom();
     bindEvents();
     initSheetDragToDismiss();
+    initVirtualKeyboardShift();
     registerPwaServiceWorker();
     initDefaultDate();
 
@@ -88,6 +91,43 @@
       rows.push('<div class="skeleton-card"></div>');
     }
     return '<div class="skeleton-list">' + rows.join('') + '</div>';
+  }
+
+  // =========================================================
+  // DESPLAZAMIENTO AUTOMÁTICO AL ABRIR TECLADO MÓVIL / TABLET
+  // =========================================================
+  function initVirtualKeyboardShift() {
+    if (window.visualViewport) {
+      const syncViewport = function () {
+        const vv = window.visualViewport;
+        const kbHeight = Math.max(0, Math.round(window.innerHeight - (vv.height + vv.offsetTop)));
+        document.documentElement.style.setProperty('--kb-offset', kbHeight + 'px');
+      };
+      window.visualViewport.addEventListener('resize', syncViewport);
+      window.visualViewport.addEventListener('scroll', syncViewport);
+    }
+
+    document.addEventListener('focusin', function (e) {
+      const input = e.target;
+      if (!input || (input.tagName !== 'INPUT' && input.tagName !== 'SELECT' && input.tagName !== 'TEXTAREA')) return;
+      const sheet = input.closest('.sheet-card');
+      if (!sheet) return;
+      setTimeout(function () {
+        scrollElementIntoSheetView(sheet, input);
+      }, 140);
+      setTimeout(function () {
+        scrollElementIntoSheetView(sheet, input);
+      }, 320);
+    });
+  }
+
+  function scrollElementIntoSheetView(sheet, targetEl) {
+    if (!sheet || !targetEl) return;
+    const sheetRect = sheet.getBoundingClientRect();
+    const elRect = targetEl.getBoundingClientRect();
+    const relativeTop = (elRect.top - sheetRect.top) + sheet.scrollTop;
+    const desiredScroll = Math.max(0, relativeTop - 68);
+    sheet.scrollTo({ top: desiredScroll, behavior: 'smooth' });
   }
 
   // =========================================================
@@ -276,6 +316,7 @@
     els.activeInvDate = document.getElementById('activeInvDate');
     els.activeProgressCompact = document.getElementById('activeProgressCompact');
     els.slimProgressFill = document.getElementById('slimProgressFill');
+    els.btnOpenFamilias = document.getElementById('btnOpenFamilias');
     els.btnOpenGeneralPhotos = document.getElementById('btnOpenGeneralPhotos');
     els.generalPhotosCount = document.getElementById('generalPhotosCount');
     els.btnOpenExtraItem = document.getElementById('btnOpenExtraItem');
@@ -299,6 +340,9 @@
     els.activeFilterChips = document.getElementById('activeFilterChips');
     els.alphaScrollTrack = document.getElementById('alphaScrollTrack');
     els.alphaScrollBubble = document.getElementById('alphaScrollBubble');
+    els.alphaLetterPopover = document.getElementById('alphaLetterPopover');
+    els.modalFamilias = document.getElementById('modalFamilias');
+    els.familiasManagerList = document.getElementById('familiasManagerList');
 
     // Listas
     els.mobileCardsContainer = document.getElementById('mobileCardsContainer');
@@ -484,6 +528,12 @@
           els.filterPopover.classList.add('hidden');
         }
       }
+      if (els.alphaLetterPopover && !els.alphaLetterPopover.classList.contains('hidden')) {
+        if (!els.alphaLetterPopover.contains(e.target) && !els.alphaScrollBubble.contains(e.target)) {
+          els.alphaLetterPopover.classList.add('hidden');
+          els.alphaScrollTrack.classList.remove('picker-open');
+        }
+      }
     });
 
     els.searchScopePills.addEventListener('click', function (e) {
@@ -517,7 +567,7 @@
       renderItemsView();
     });
 
-    // Indicador flotante en la barra de scroll (muestra la letra A-Z actual sin interferir con el scroll)
+    // Indicador interactivo de letra en la barra de scroll (tocar para elegir letra y saltar)
     let scrollTicking = false;
     window.addEventListener('scroll', function () {
       if (scrollTicking) return;
@@ -527,6 +577,21 @@
         scrollTicking = false;
       });
     }, { passive: true });
+
+    els.alphaScrollBubble.addEventListener('click', function (e) {
+      e.stopPropagation();
+      toggleAlphaLetterPopover();
+    });
+
+    els.alphaLetterPopover.addEventListener('click', function (e) {
+      const btn = e.target.closest('[data-jump-letter]');
+      if (!btn) return;
+      haptic(10);
+      jumpToAlphaLetter(btn.dataset.jumpLetter);
+    });
+
+    // Gestor de Familias (deshabilitar familias y habilitar ítems puntuales)
+    els.btnOpenFamilias.addEventListener('click', openFamiliasManagerModal);
 
     // Listado de ítems
     els.mobileCardsContainer.addEventListener('click', handleItemListClick);
@@ -553,6 +618,12 @@
       haptic(10);
       const hidden = els.calcPadPanel.classList.toggle('hidden');
       els.btnToggleCalcPad.classList.toggle('active', !hidden);
+      if (!hidden) {
+        const sheet = els.calcPadPanel.closest('.sheet-card');
+        setTimeout(function () {
+          scrollElementIntoSheetView(sheet, els.detailCantidadBlock);
+        }, 60);
+      }
     });
 
     els.calcPadPanel.addEventListener('click', function (e) {
@@ -1413,6 +1484,7 @@
       srvItem.noContable = Boolean(srvItem.noContable || srvItem.estadoItem === 'NO_CONTABLE');
       srvItem.tieneVencimiento = Boolean(srvItem.tieneVencimiento || srvItem.fechaVencimiento);
       srvItem.fechaVencimiento = srvItem.fechaVencimiento ? String(srvItem.fechaVencimiento).substring(0, 10) : '';
+      srvItem.excluido = Boolean(srvItem.excluido);
 
       if (state.dirtyMap[k]) {
         return state.dirtyMap[k].item;
@@ -1456,6 +1528,7 @@
         it.noContable = Boolean(it.noContable || it.estadoItem === 'NO_CONTABLE');
         it.tieneVencimiento = Boolean(it.tieneVencimiento || it.fechaVencimiento);
         it.fechaVencimiento = it.fechaVencimiento ? String(it.fechaVencimiento).substring(0, 10) : '';
+        it.excluido = Boolean(it.excluido);
         return it;
       });
 
@@ -1515,6 +1588,7 @@
     els.activeInvDate.textContent = formatDateDdMmYyyy(inv.fechaInventario);
     els.generalPhotosCount.textContent = String(state.activeFotos.length);
 
+    els.btnOpenFamilias.classList.toggle('hidden', readOnly);
     els.btnOpenExtraItem.classList.toggle('hidden', readOnly);
     els.btnGenPdfTabla.classList.toggle('hidden', readOnly);
     els.btnGenPdfFotos.classList.toggle('hidden', readOnly);
@@ -1526,9 +1600,11 @@
   }
 
   function renderConteoProgress() {
-    const total = state.activeItems.length;
+    let total = 0;
     let revisados = 0;
     state.activeItems.forEach(function (it) {
+      if (it.excluido) return;
+      total++;
       if (it.estadoItem !== 'PENDIENTE') revisados++;
     });
     const pct = total > 0 ? Math.round((revisados / total) * 100) : 0;
@@ -1610,7 +1686,8 @@
         CONFORME: 'Conformes',
         DIFERENCIA: 'Con diferencia',
         NO_CONTABLE: 'No contables',
-        SIN_REQ: 'Incompletos'
+        SIN_REQ: 'Incompletos',
+        EXCLUIDO: 'Deshabilitados'
       };
       chips.push({ key: 'estado', label: mapEst[state.filters.estado] || state.filters.estado });
     }
@@ -1668,6 +1745,12 @@
     const fam = state.filters.familia;
 
     const list = state.activeItems.filter(function (it) {
+      if (est === 'EXCLUIDO') {
+        if (!it.excluido) return false;
+      } else if (it.excluido) {
+        return false;
+      }
+
       if (q) {
         const cod = String(it.codigo || '').toLowerCase();
         const desc = String(it.descripcion || '').toLowerCase();
@@ -1677,7 +1760,7 @@
       }
       if (et && String(it.etapa || '') !== et) return false;
       if (fam && String(it.familiaCod || '') !== fam) return false;
-      if (est) {
+      if (est && est !== 'EXCLUIDO') {
         if (est === 'SIN_REQ') {
           if (!getMissingRequirement(it)) return false;
         } else if (it.estadoItem !== est) {
@@ -1710,21 +1793,23 @@
 
     const docEl = document.documentElement;
     const maxScroll = docEl.scrollHeight - window.innerHeight;
-    if (maxScroll <= 120) {
-      els.alphaScrollTrack.classList.remove('visible');
+    if (maxScroll <= 100) {
+      els.alphaScrollTrack.classList.add('hidden');
       return;
     }
 
     const ratio = Math.max(0, Math.min(1, window.scrollY / maxScroll));
-    const topPct = 4 + ratio * 92; // Mantiene la burbuja dentro del carril (4% a 96%)
+    const topPct = 4 + ratio * 92;
 
     const isDesktop = window.innerWidth >= 1024;
     const itemsDom = document.querySelectorAll(
       isDesktop ? '#desktopTableBody tr[data-alpha]' : '#mobileCardsContainer .item-card[data-alpha]'
     );
-    if (!itemsDom.length) return;
+    if (!itemsDom.length) {
+      els.alphaScrollTrack.classList.add('hidden');
+      return;
+    }
 
-    // Tomar el ítem que pasa por la zona de lectura (aprox. a 130px del borde superior)
     let currentLetter = itemsDom[0].getAttribute('data-alpha') || 'A';
     const targetY = 135;
     for (let i = 0; i < itemsDom.length; i++) {
@@ -1743,7 +1828,228 @@
     clearTimeout(state.scrollBubbleHideTimer);
     state.scrollBubbleHideTimer = setTimeout(function () {
       els.alphaScrollTrack.classList.remove('visible');
-    }, 950);
+    }, 1100);
+  }
+
+  function toggleAlphaLetterPopover() {
+    const isHidden = els.alphaLetterPopover.classList.contains('hidden');
+    if (!isHidden) {
+      els.alphaLetterPopover.classList.add('hidden');
+      els.alphaScrollTrack.classList.remove('picker-open');
+      return;
+    }
+
+    haptic(10);
+    const filtered = getFilteredItems();
+    const lettersSet = new Set();
+    filtered.forEach(function (it) {
+      lettersSet.add(getItemInitialLetter(it.descripcion));
+    });
+    const letters = Array.from(lettersSet);
+    if (letters.length === 0) return;
+
+    const current = els.alphaScrollBubble.textContent.trim();
+    els.alphaLetterPopover.innerHTML = letters.map(function (ltr) {
+      return '<button type="button" class="alpha-jump-btn ' + (ltr === current ? 'active' : '') + '" data-jump-letter="' + escapeHtml(ltr) + '">' +
+        escapeHtml(ltr) +
+      '</button>';
+    }).join('');
+
+    els.alphaLetterPopover.classList.remove('hidden');
+    els.alphaScrollTrack.classList.add('picker-open');
+  }
+
+  function jumpToAlphaLetter(letter) {
+    els.alphaLetterPopover.classList.add('hidden');
+    els.alphaScrollTrack.classList.remove('picker-open');
+
+    const isDesktop = window.innerWidth >= 1024;
+    const selector = isDesktop
+      ? '#desktopTableBody [data-letter-anchor="' + letter + '"]'
+      : '#mobileCardsContainer [data-letter-anchor="' + letter + '"]';
+    const target = document.querySelector(selector);
+    if (target) {
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      els.alphaScrollBubble.textContent = letter;
+    }
+  }
+
+  // =========================================================
+  // GESTOR DE FAMILIAS (DESHABILITAR FAMILIA Y CONTAR ÍTEMS PUNTUALES)
+  // =========================================================
+  function openFamiliasManagerModal() {
+    if (isReadOnly() || !state.activeInventario) return;
+    state.expandedFamExceptionsCod = '';
+    state.famExceptionSearch = '';
+    renderFamiliasManagerModal();
+    openModal('modalFamilias');
+  }
+
+  function renderFamiliasManagerModal() {
+    const famGroups = new Map();
+
+    state.activeItems.forEach(function (it) {
+      const cod = String(it.familiaCod || '00');
+      if (TxtParser.isFamilia90s(cod)) return;
+
+      if (!famGroups.has(cod)) {
+        famGroups.set(cod, {
+          cod: cod,
+          desc: it.familiaDesc || 'SIN DESCRIPCIÓN',
+          items: [],
+          enabledCount: 0
+        });
+      }
+      const g = famGroups.get(cod);
+      g.items.push(it);
+      if (!it.excluido) g.enabledCount++;
+    });
+
+    const sortedGroups = Array.from(famGroups.values()).sort(function (a, b) {
+      return a.cod.localeCompare(b.cod);
+    });
+
+    if (sortedGroups.length === 0) {
+      els.familiasManagerList.innerHTML = '<p class="muted-xs">No hay familias disponibles.</p>';
+      return;
+    }
+
+    els.familiasManagerList.innerHTML = sortedGroups.map(function (g) {
+      const total = g.items.length;
+      const allEnabled = g.enabledCount === total;
+      const isExpanded = state.expandedFamExceptionsCod === g.cod;
+      const statusText = allEnabled
+        ? (total + ' ítems activos')
+        : (g.enabledCount === 0
+          ? ('Familia deshabilitada (' + total + ' ítems)')
+          : (g.enabledCount + ' de ' + total + ' ítems seleccionados para contar'));
+
+      let exceptionsHtml = '';
+      if (!allEnabled || isExpanded) {
+        if (isExpanded) {
+          const q = state.famExceptionSearch.trim().toLowerCase();
+          const matchingItems = g.items
+            .filter(function (it) {
+              if (!q) return true;
+              return String(it.codigo || '').toLowerCase().indexOf(q) >= 0 ||
+                String(it.descripcion || '').toLowerCase().indexOf(q) >= 0;
+            })
+            .sort(function (a, b) {
+              return String(a.descripcion || '').localeCompare(String(b.descripcion || ''), 'es', { sensitivity: 'base' });
+            });
+
+          const rows = matchingItems.map(function (it) {
+            return '<label class="fam-subitem-row">' +
+              '<input type="checkbox" data-toggle-fam-item="' + it.filaIdx + '" ' + (!it.excluido ? 'checked' : '') + ' />' +
+              '<span class="fam-subitem-text"><strong>' + escapeHtml(it.codigo) + '</strong> · ' + escapeHtml(it.descripcion) +
+                (it.etapa ? ' (' + escapeHtml(it.etapa) + ')' : '') +
+              '</span>' +
+            '</label>';
+          }).join('');
+
+          exceptionsHtml = '<div class="fam-exceptions-wrap">' +
+            '<div class="field-label-row">' +
+              '<span class="muted-xs">Marca los ítems que SÍ vas a contabilizar:</span>' +
+              '<button type="button" class="text-btn" data-expand-fam="">Cerrar lista</button>' +
+            '</div>' +
+            '<input type="search" id="famExceptionSearchInput" class="glass-input" style="padding:7px 10px;font-size:14px;" ' +
+              'placeholder="Buscar ítem en esta familia..." value="' + escapeHtml(state.famExceptionSearch) + '" />' +
+            '<div class="fam-items-sublist">' + (rows || '<span class="muted-xs">Sin coincidencias</span>') + '</div>' +
+          '</div>';
+        } else {
+          exceptionsHtml = '<div class="fam-exceptions-wrap">' +
+            '<button type="button" class="text-btn" data-expand-fam="' + escapeHtml(g.cod) + '">' +
+              'Seleccionar ítems puntuales a contar (' + g.enabledCount + '/' + total + ')' +
+            '</button>' +
+          '</div>';
+        }
+      }
+
+      return '<div class="fam-mgr-card">' +
+        '<div class="fam-mgr-top">' +
+          '<div class="fam-mgr-info">' +
+            '<span class="fam-mgr-title">' + escapeHtml(g.cod + ' · ' + g.desc) + '</span>' +
+            '<span class="fam-mgr-sub">' + escapeHtml(statusText) + '</span>' +
+          '</div>' +
+          '<button type="button" class="switch-pill ' + (allEnabled ? 'on' : '') + '" ' +
+            'data-toggle-family="' + escapeHtml(g.cod) + '" title="' + (allEnabled ? 'Deshabilitar familia' : 'Habilitar familia completa') + '"></button>' +
+        '</div>' +
+        exceptionsHtml +
+      '</div>';
+    }).join('');
+
+    els.familiasManagerList.querySelectorAll('[data-toggle-family]').forEach(function (sw) {
+      sw.addEventListener('click', function () {
+        toggleEntireFamilyState(sw.dataset.toggleFamily);
+      });
+    });
+
+    els.familiasManagerList.querySelectorAll('[data-expand-fam]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        state.expandedFamExceptionsCod = btn.dataset.expandFam || '';
+        state.famExceptionSearch = '';
+        renderFamiliasManagerModal();
+      });
+    });
+
+    const searchInput = document.getElementById('famExceptionSearchInput');
+    if (searchInput) {
+      searchInput.addEventListener('input', function () {
+        state.famExceptionSearch = searchInput.value;
+        const pos = searchInput.selectionStart;
+        renderFamiliasManagerModal();
+        const again = document.getElementById('famExceptionSearchInput');
+        if (again) {
+          again.focus();
+          try { again.setSelectionRange(pos, pos); } catch (e) { /* ignore */ }
+        }
+      });
+    }
+
+    els.familiasManagerList.querySelectorAll('[data-toggle-fam-item]').forEach(function (chk) {
+      chk.addEventListener('change', function () {
+        const item = findItemByIdx(chk.dataset.toggleFamItem);
+        if (!item) return;
+        haptic(10);
+        item.excluido = !chk.checked;
+        markItemChanged(item);
+        renderItemsView();
+        renderFamiliasManagerModal();
+      });
+    });
+  }
+
+  function toggleEntireFamilyState(famCod) {
+    if (isReadOnly()) return;
+    haptic(14);
+    const famItems = state.activeItems.filter(function (it) { return String(it.familiaCod || '00') === famCod; });
+    if (famItems.length === 0) return;
+
+    const allCurrentlyEnabled = famItems.every(function (it) { return !it.excluido; });
+
+    if (allCurrentlyEnabled) {
+      famItems.forEach(function (it) {
+        if (it.estadoItem === 'PENDIENTE') {
+          it.excluido = true;
+          markItemChanged(it);
+        }
+      });
+      state.expandedFamExceptionsCod = famCod;
+      state.famExceptionSearch = '';
+    } else {
+      famItems.forEach(function (it) {
+        if (it.excluido) {
+          it.excluido = false;
+          markItemChanged(it);
+        }
+      });
+      if (state.expandedFamExceptionsCod === famCod) {
+        state.expandedFamExceptionsCod = '';
+      }
+    }
+
+    renderItemsView();
+    renderFamiliasManagerModal();
   }
 
   function getQtyDisplayInfo(it) {
@@ -1801,7 +2107,8 @@
 
   function renderItemsView() {
     const filtered = getFilteredItems();
-    els.resultsCounterText.textContent = filtered.length + ' de ' + state.activeItems.length + ' ítems';
+    const totalActivos = state.activeItems.filter(function (i) { return !i.excluido; }).length;
+    els.resultsCounterText.textContent = filtered.length + ' de ' + totalActivos + ' ítems activos';
 
     if (filtered.length === 0) {
       els.alphaScrollTrack.classList.add('hidden');
@@ -1825,7 +2132,7 @@
 
       if (letter !== lastLetterMobile) {
         lastLetterMobile = letter;
-        cardsHtml.push('<div class="alpha-divider">' + escapeHtml(letter) + '</div>');
+        cardsHtml.push('<div class="alpha-divider" data-letter-anchor="' + escapeHtml(letter) + '">' + escapeHtml(letter) + '</div>');
       }
 
       cardsHtml.push(
@@ -1848,7 +2155,7 @@
       if (letter !== lastLetterDesktop) {
         lastLetterDesktop = letter;
         rowsHtml.push(
-          '<tr class="alpha-table-row"><td colspan="5">' + escapeHtml(letter) + '</td></tr>'
+          '<tr class="alpha-table-row" data-letter-anchor="' + escapeHtml(letter) + '"><td colspan="5">' + escapeHtml(letter) + '</td></tr>'
         );
       }
 
@@ -1867,6 +2174,8 @@
 
     els.mobileCardsContainer.innerHTML = cardsHtml.join('');
     els.desktopTableBody.innerHTML = rowsHtml.join('');
+
+    setTimeout(updateAlphaScrollBubble, 50);
   }
 
   function findItemByIdx(filaIdx) {
@@ -2402,7 +2711,8 @@
       fotosCount: 0,
       esExtra: true,
       tieneVencimiento: false,
-      fechaVencimiento: ''
+      fechaVencimiento: '',
+      excluido: false
     };
 
     state.activeItems.unshift(nuevo);
@@ -2415,7 +2725,7 @@
 
   function checkIncompleteItemsAndHighlight() {
     const incompletos = state.activeItems.filter(function (it) {
-      return Boolean(getMissingRequirement(it));
+      return !it.excluido && Boolean(getMissingRequirement(it));
     });
     if (incompletos.length > 0) {
       resetFilters();
@@ -2443,7 +2753,7 @@
 
     if (!checkIncompleteItemsAndHighlight()) return;
 
-    const pendientes = state.activeItems.filter(function (it) { return it.estadoItem === 'PENDIENTE'; });
+    const pendientes = state.activeItems.filter(function (it) { return !it.excluido && it.estadoItem === 'PENDIENTE'; });
     if (pendientes.length > 0) {
       const ok = confirm(
         'Faltan ' + pendientes.length + ' elemento(s) por revisar.\n' +
@@ -2526,7 +2836,7 @@
 
     if (!checkIncompleteItemsAndHighlight()) return;
 
-    const pendientes = state.activeItems.filter(function (it) { return it.estadoItem === 'PENDIENTE'; });
+    const pendientes = state.activeItems.filter(function (it) { return !it.excluido && it.estadoItem === 'PENDIENTE'; });
     const warnText = pendientes.length > 0
       ? ('Atención: Aún faltan ' + pendientes.length + ' elemento(s) por revisar.\n\n')
       : '';

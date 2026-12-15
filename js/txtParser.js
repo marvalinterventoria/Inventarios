@@ -181,7 +181,8 @@
         fotosCount: 0,
         esExtra: false,
         tieneVencimiento: false,
-        fechaVencimiento: ''
+        fechaVencimiento: '',
+        excluido: false
       });
     }
 

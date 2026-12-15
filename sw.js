@@ -5,7 +5,7 @@
  *   y a la vez reciba actualizaciones apenas haya red.
  * - Nunca cachea archivos multimedia ni fotos en el dispositivo.
  */
-const CACHE_NAME = 'inventarios-pwa-v4';
+const CACHE_NAME = 'inventarios-pwa-v5';
 
 const APP_SHELL = [
   './',

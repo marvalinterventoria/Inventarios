@@ -1225,15 +1225,18 @@ html, body {
   display: flex;
   align-items: flex-end;
   justify-content: center;
+  padding-bottom: var(--kb-offset, 0px);
+  transition: padding-bottom 0.14s ease-out;
 }
 
 .sheet-card {
   width: 100%;
   max-width: 520px;
-  max-height: 92vh;
+  max-height: calc(92vh - var(--kb-offset, 0px));
   overflow-y: auto;
+  overscroll-behavior: contain;
   border-radius: 24px 24px 0 0;
-  padding: 12px 20px 24px;
+  padding: 12px 20px 28px;
   animation: slideUp 0.2s ease-out;
 }
 
@@ -1807,39 +1810,40 @@ html, body {
   cursor: wait;
 }
 
-/* Indicador de Letra en la Barra de Scroll (A-Z) */
+/* Indicador Interactivo de Letra en la Barra de Scroll (A-Z) */
 .alpha-scroll-track {
   position: fixed;
-  top: 76px;
-  bottom: 92px;
+  top: 80px;
+  bottom: 96px;
   right: 6px;
   width: 48px;
   z-index: 45;
   pointer-events: none;
-  opacity: 0;
+  opacity: 0.72;
   transition: opacity 0.22s ease;
 }
 
 @media (min-width: 1024px) {
   .alpha-scroll-track {
-    bottom: 24px;
-    right: 10px;
+    bottom: 28px;
+    right: 12px;
   }
 }
 
-.alpha-scroll-track.visible {
+.alpha-scroll-track.visible,
+.alpha-scroll-track.picker-open {
   opacity: 1;
 }
 
 .alpha-scroll-bubble {
   position: absolute;
-  right: 4px;
-  top: 0%;
+  right: 2px;
+  top: 4%;
   transform: translateY(-50%);
-  min-width: 40px;
-  height: 40px;
-  padding: 0 10px;
-  border-radius: 13px 4px 13px 13px;
+  min-width: 38px;
+  height: 38px;
+  padding: 0 9px;
+  border-radius: 12px 4px 12px 12px;
   background: var(--accent);
   color: #ffffff;
   border: 1px solid var(--glass-border);
@@ -1849,13 +1853,61 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 16px;
+  font-family: inherit;
+  font-size: 15px;
   font-weight: 700;
-  letter-spacing: -0.02em;
+  cursor: pointer;
+  pointer-events: auto;
   will-change: top;
+  transition: transform 0.12s ease;
+}
+
+.alpha-scroll-bubble:active {
+  transform: translateY(-50%) scale(0.92);
+}
+
+.alpha-letter-popover {
+  position: fixed;
+  right: 54px;
+  top: 50%;
+  transform: translateY(-50%);
+  max-width: 210px;
+  max-height: 72vh;
+  overflow-y: auto;
+  padding: 10px;
+  border-radius: 18px;
+  display: grid;
+  grid-template-columns: repeat(4, 38px);
+  gap: 6px;
+  pointer-events: auto;
+  z-index: 50;
+}
+
+.alpha-jump-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-input);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.alpha-jump-btn:hover,
+.alpha-jump-btn.active {
+  background: var(--accent);
+  color: #ffffff;
+  border-color: var(--accent);
 }
 
 .alpha-divider {
+  scroll-margin-top: 74px;
   padding: 8px 6px 2px;
   font-size: 12px;
   font-weight: 700;
@@ -1864,12 +1916,125 @@ html, body {
 }
 
 .glass-table tr.alpha-table-row td {
+  scroll-margin-top: 74px;
   background: var(--glass-divider);
   padding: 5px 16px;
   font-size: 11.5px;
   font-weight: 700;
   color: var(--text-secondary);
   cursor: default;
+}
+
+/* Gestor de Familias y Selección Puntual de Ítems */
+.familias-manager-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 64vh;
+  overflow-y: auto;
+}
+
+.fam-mgr-card {
+  padding: 11px 13px;
+  border-radius: 14px;
+  background: var(--glass-input);
+  border: 1px solid var(--glass-border);
+}
+
+.fam-mgr-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.fam-mgr-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.fam-mgr-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  display: block;
+}
+
+.fam-mgr-sub {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.switch-pill {
+  position: relative;
+  width: 44px;
+  height: 25px;
+  border-radius: 999px;
+  border: none;
+  background: var(--glass-divider);
+  cursor: pointer;
+  padding: 2px;
+  flex-shrink: 0;
+  transition: background 0.18s ease;
+}
+
+.switch-pill.on {
+  background: var(--ok);
+}
+
+.switch-pill::after {
+  content: "";
+  display: block;
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: transform 0.18s ease;
+}
+
+.switch-pill.on::after {
+  transform: translateX(19px);
+}
+
+.fam-exceptions-wrap {
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid var(--glass-divider);
+}
+
+.fam-items-sublist {
+  margin-top: 8px;
+  max-height: 190px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.fam-subitem-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  background: var(--glass-bg);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.fam-subitem-row input {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+}
+
+.fam-subitem-text {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Calculadora Matemática Integrada en Cantidad */

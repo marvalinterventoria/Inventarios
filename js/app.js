@@ -842,11 +842,35 @@
     return Boolean(state.activeInventario && state.activeInventario.estado === 'Finalizado');
   }
 
-  function isItemExpired(it) {
-    if (!it || !it.tieneVencimiento || !it.fechaVencimiento) return false;
+  const DIAS_PROXIMO_VENCER = 60;
+
+  function getItemExpiryInfo(it) {
+    if (!it || !it.tieneVencimiento || !it.fechaVencimiento) return null;
     const invDate = state.activeInventario ? String(state.activeInventario.fechaInventario || '').substring(0, 10) : '';
     const expDate = String(it.fechaVencimiento || '').substring(0, 10);
-    return Boolean(invDate && expDate && expDate < invDate);
+    if (!expDate) return null;
+
+    const bonita = formatDateDdMmYyyy(expDate);
+    const pInv = invDate.split('-');
+    const pExp = expDate.split('-');
+    if (pInv.length !== 3 || pExp.length !== 3) {
+      return { type: 'ok', shortTag: 'Vence ' + bonita, fullText: 'Vence el ' + bonita };
+    }
+
+    const utcInv = Date.UTC(parseInt(pInv[0], 10), parseInt(pInv[1], 10) - 1, parseInt(pInv[2], 10));
+    const utcExp = Date.UTC(parseInt(pExp[0], 10), parseInt(pExp[1], 10) - 1, parseInt(pExp[2], 10));
+    const diffDays = Math.round((utcExp - utcInv) / 86400000);
+
+    if (diffDays < 0) {
+      return { type: 'expired', shortTag: 'Vencido', fullText: 'Producto vencido el ' + bonita };
+    }
+    if (diffDays === 0) {
+      return { type: 'expired', shortTag: 'Caduca hoy', fullText: 'Producto caduca hoy (' + bonita + ')' };
+    }
+    if (diffDays <= DIAS_PROXIMO_VENCER) {
+      return { type: 'soon', shortTag: 'Próx. vencer', fullText: 'Próximo a vencer el ' + bonita };
+    }
+    return { type: 'ok', shortTag: 'Vence ' + bonita, fullText: 'Vence el ' + bonita };
   }
 
   function initDefaultDate() {
@@ -1725,9 +1749,8 @@
   function getQtyDisplayInfo(it) {
     const missing = getMissingRequirement(it);
     const dispStr = formatNumber(it.disponible) + ' ' + it.un;
-    const expiredSuffix = isItemExpired(it)
-      ? (' · Vencido el ' + formatDateDdMmYyyy(it.fechaVencimiento))
-      : '';
+    const expInfo = getItemExpiryInfo(it);
+    const expiredSuffix = expInfo ? (' · ' + expInfo.fullText) : '';
 
     if (it.noContable || it.estadoItem === 'NO_CONTABLE') {
       return {
@@ -1795,7 +1818,10 @@
     filtered.forEach(function (it) {
       const letter = getItemInitialLetter(it.descripcion);
       const qInfo = getQtyDisplayInfo(it);
-      const expDot = isItemExpired(it) ? '<span class="exp-mini-tag">Vencido</span>' : '';
+      const expInfo = getItemExpiryInfo(it);
+      const expDot = expInfo
+        ? '<span class="exp-mini-tag ' + (expInfo.type === 'soon' ? 'soon' : (expInfo.type === 'ok' ? 'ok' : '')) + '">' + escapeHtml(expInfo.shortTag) + '</span>'
+        : '';
 
       if (letter !== lastLetterMobile) {
         lastLetterMobile = letter;
@@ -1901,10 +1927,11 @@
       if (chk) chk.classList.toggle('checked', Boolean(item.conforme));
       if (sub) {
         const existingExp = sub.querySelector('.exp-mini-tag');
-        if (isItemExpired(item) && !existingExp) {
-          sub.insertAdjacentHTML('beforeend', '<span class="exp-mini-tag">Vencido</span>');
-        } else if (!isItemExpired(item) && existingExp) {
-          existingExp.remove();
+        if (existingExp) existingExp.remove();
+        const expInfo = getItemExpiryInfo(item);
+        if (expInfo) {
+          const cls = expInfo.type === 'soon' ? 'soon' : (expInfo.type === 'ok' ? 'ok' : '');
+          sub.insertAdjacentHTML('beforeend', '<span class="exp-mini-tag ' + cls + '">' + escapeHtml(expInfo.shortTag) + '</span>');
         }
       }
     }
@@ -2183,9 +2210,11 @@
     }
 
     els.detailVencimientoWrap.classList.toggle('hidden', !item.tieneVencimiento);
-    if (isItemExpired(item)) {
-      els.detailExpiredBadge.textContent = 'Producto vencido el ' + formatDateDdMmYyyy(item.fechaVencimiento);
-      els.detailExpiredBadge.classList.remove('hidden');
+    const expInfo = getItemExpiryInfo(item);
+    if (expInfo) {
+      els.detailExpiredBadge.textContent = expInfo.fullText;
+      els.detailExpiredBadge.className = 'expired-warning' +
+        (expInfo.type === 'soon' ? ' soon' : (expInfo.type === 'ok' ? ' ok' : ''));
     } else {
       els.detailExpiredBadge.classList.add('hidden');
     }

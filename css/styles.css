@@ -1631,6 +1631,16 @@ html, body {
   color: var(--danger-text);
 }
 
+.expired-warning.soon {
+  background: var(--warn-soft);
+  color: var(--warn-text);
+}
+
+.expired-warning.ok {
+  background: var(--nc-soft);
+  color: var(--nc-text);
+}
+
 .exp-mini-tag {
   font-size: 10.5px;
   font-weight: 700;
@@ -1638,6 +1648,16 @@ html, body {
   border-radius: 6px;
   background: var(--danger-soft);
   color: var(--danger-text);
+}
+
+.exp-mini-tag.soon {
+  background: var(--warn-soft);
+  color: var(--warn-text);
+}
+
+.exp-mini-tag.ok {
+  background: var(--nc-soft);
+  color: var(--nc-text);
 }
 
 .auto-match-hint {

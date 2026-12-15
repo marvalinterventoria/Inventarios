@@ -143,7 +143,7 @@
           </div>
 
           <div class="conteo-actions">
-            <button type="button" id="btnOpenGeneralPhotos" class="btn-glass btn-compact" title="Registro fotográfico general">
+            <button type="button" id="btnOpenGeneralPhotos" class="btn-glass btn-compact" title="Registro fotográfico">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
                 <circle cx="12" cy="13" r="4"/>
@@ -151,19 +151,34 @@
               <span id="generalPhotosCount">0</span>
             </button>
 
-            <button type="button" id="btnOpenExtraItem" class="btn-glass btn-compact" title="Agregar ítem extra no listado">
+            <button type="button" id="btnOpenExtraItem" class="btn-glass btn-compact" title="Agregar ítem extra">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
               </svg>
               <span class="hide-xs">Extra</span>
             </button>
 
-            <button type="button" id="btnFinishPdf" class="btn-accent btn-compact">
+            <button type="button" id="btnGenPdfTabla" class="btn-glass btn-compact" title="Generar o actualizar PDF de la tabla en Drive">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                <polyline points="14 2 14 8 20 8"/><polyline points="9 15 11 17 15 13"/>
+                <polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/>
               </svg>
-              <span>Generar PDF</span>
+              <span>PDF Tabla</span>
+            </button>
+
+            <button type="button" id="btnGenPdfFotos" class="btn-glass btn-compact" title="Generar o actualizar PDF de imágenes en Drive">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                <circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>
+              </svg>
+              <span>PDF Fotos</span>
+            </button>
+
+            <button type="button" id="btnFinalizeInv" class="btn-accent btn-compact" title="Cerrar inventario definitivamente">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <polyline points="20 6 9 17 4 12"/>
+              </svg>
+              <span>Finalizar</span>
             </button>
           </div>
         </div>
@@ -242,6 +257,9 @@
         <!-- PÍLDORAS ACTIVAS RESUMIDAS (SOLO APARECEN SI HAY FILTROS APLICADOS) -->
         <div id="activeFilterChips" class="active-filter-chips hidden"></div>
       </div>
+
+      <!-- BARRA ÍNDICE HORIZONTAL POR FAMILIAS (SALTO RÁPIDO CON PROGRESO) -->
+      <div id="familyIndexBar" class="family-index-bar hidden" aria-label="Índice por familias"></div>
 
       <!-- LISTADO DE TARJETAS MINIMALISTAS (MÓVIL Y TABLET) -->
       <div id="mobileCardsContainer" class="items-cards-list"></div>
@@ -354,21 +372,61 @@
         </button>
       </div>
 
-      <!-- Campo Cantidad -->
+      <!-- Campo Cantidad con Calculadora Matemática Integrada -->
       <div id="detailCantidadBlock" class="field-block">
         <div class="field-label-row">
-          <label for="detailInputCantidad">Cantidad física encontrada</label>
+          <label for="detailInputCantidad">Cantidad física (admite operaciones)</label>
           <span id="detailDiffBadge" class="diff-chip"></span>
         </div>
-        <input
-          type="number"
-          step="any"
-          min="0"
-          inputmode="decimal"
-          id="detailInputCantidad"
-          class="glass-input input-lg"
-          placeholder="Escribe la cantidad..."
-        />
+
+        <div class="qty-calc-input-wrap">
+          <input
+            type="text"
+            inputmode="decimal"
+            id="detailInputCantidad"
+            class="glass-input input-lg qty-expr-input"
+            placeholder="Ej: 15 o (3*24)+8"
+            autocomplete="off"
+          />
+          <span id="calcFormulaPreview" class="calc-preview-tag hidden">= 0</span>
+          <button type="button" id="btnToggleCalcPad" class="calc-toggle-btn" title="Abrir calculadora">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="4" y="2" width="16" height="20" rx="2"/>
+              <line x1="8" y1="6" x2="16" y2="6"/>
+              <line x1="8" y1="10" x2="8.01" y2="10"/><line x1="12" y1="10" x2="12.01" y2="10"/><line x1="16" y1="10" x2="16.01" y2="10"/>
+              <line x1="8" y1="14" x2="8.01" y2="14"/><line x1="12" y1="14" x2="12.01" y2="14"/><line x1="16" y1="14" x2="16.01" y2="14"/>
+              <line x1="8" y1="18" x2="8.01" y2="18"/><line x1="12" y1="18" x2="16" y2="18"/>
+            </svg>
+          </button>
+        </div>
+
+        <!-- Teclado de Calculadora con Paréntesis y Multiplicación -->
+        <div id="calcPadPanel" class="calc-pad-panel hidden">
+          <button type="button" class="calc-key op" data-calc="(">(</button>
+          <button type="button" class="calc-key op" data-calc=")">)</button>
+          <button type="button" class="calc-key util" data-calc="C">C</button>
+          <button type="button" class="calc-key util" data-calc="BACK">⌫</button>
+
+          <button type="button" class="calc-key" data-calc="7">7</button>
+          <button type="button" class="calc-key" data-calc="8">8</button>
+          <button type="button" class="calc-key" data-calc="9">9</button>
+          <button type="button" class="calc-key op" data-calc="÷">÷</button>
+
+          <button type="button" class="calc-key" data-calc="4">4</button>
+          <button type="button" class="calc-key" data-calc="5">5</button>
+          <button type="button" class="calc-key" data-calc="6">6</button>
+          <button type="button" class="calc-key op" data-calc="×">×</button>
+
+          <button type="button" class="calc-key" data-calc="1">1</button>
+          <button type="button" class="calc-key" data-calc="2">2</button>
+          <button type="button" class="calc-key" data-calc="3">3</button>
+          <button type="button" class="calc-key op" data-calc="-">−</button>
+
+          <button type="button" class="calc-key" data-calc="0">0</button>
+          <button type="button" class="calc-key" data-calc=".">.</button>
+          <button type="button" class="calc-key eq" data-calc="=">=</button>
+          <button type="button" class="calc-key op" data-calc="+">+</button>
+        </div>
       </div>
 
       <!-- Campo Observación -->
@@ -659,7 +717,7 @@
   </div>
 
   <!-- ==========================================
-       PANTALLA DE ACCESO POR PIN (GATE DE SEGURIDAD)
+       PANTALLA DE ACCESO CON TECLADO PIN TÁCTIL 0-9
        ========================================== -->
   <div id="pinLockScreen" class="pin-gate-overlay">
     <div class="pin-card glass-modal-surface">
@@ -672,25 +730,35 @@
       <h2>Control de Inventarios</h2>
       <p class="subtitle">Ingresa tu PIN de acceso</p>
 
-      <form id="formPinLogin" class="pin-form">
-        <input
-          type="password"
-          id="inputPinAccess"
-          class="glass-input pin-input"
-          inputmode="numeric"
-          autocomplete="current-password"
-          placeholder="••••"
-          maxlength="12"
-          required
-        />
-        <span id="pinErrorMsg" class="pin-error hidden"></span>
-        <button type="submit" id="btnSubmitPin" class="btn-accent btn-full">Desbloquear</button>
-      </form>
+      <div id="pinDotsDisplay" class="pin-dots-row" aria-live="polite">
+        <span class="pin-dot"></span>
+        <span class="pin-dot"></span>
+        <span class="pin-dot"></span>
+        <span class="pin-dot"></span>
+      </div>
+
+      <span id="pinErrorMsg" class="pin-error hidden"></span>
+
+      <div id="pinKeypadGrid" class="pin-keypad">
+        <button type="button" class="pin-key" data-pin-key="1">1</button>
+        <button type="button" class="pin-key" data-pin-key="2">2</button>
+        <button type="button" class="pin-key" data-pin-key="3">3</button>
+        <button type="button" class="pin-key" data-pin-key="4">4</button>
+        <button type="button" class="pin-key" data-pin-key="5">5</button>
+        <button type="button" class="pin-key" data-pin-key="6">6</button>
+        <button type="button" class="pin-key" data-pin-key="7">7</button>
+        <button type="button" class="pin-key" data-pin-key="8">8</button>
+        <button type="button" class="pin-key" data-pin-key="9">9</button>
+        <button type="button" class="pin-key fn" data-pin-key="BACK" aria-label="Borrar">⌫</button>
+        <button type="button" class="pin-key" data-pin-key="0">0</button>
+        <button type="button" id="btnSubmitPin" class="pin-key ok" data-pin-key="OK" aria-label="Desbloquear">✓</button>
+      </div>
     </div>
   </div>
 
   <script src="js/config.js"></script>
   <script src="js/txtParser.js"></script>
+  <script src="js/mathCalc.js"></script>
   <script src="js/api.js"></script>
   <script src="js/app.js"></script>
 </body>

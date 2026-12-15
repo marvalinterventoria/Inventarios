@@ -587,13 +587,37 @@
     return { uploaded: uploaded, remaining: remaining };
   }
 
-  async function generarPdf(payload) {
-    // Asegurar que cualquier foto en cola offline suba y se purgue antes de generar el PDF fotográfico
-    await flushPhotoOutbox();
-
+  async function generarPdfTabla(payload) {
     if (isRemoteMode()) {
       const res = await postRemote({
-        action: 'generarPdf',
+        action: 'generarPdfTabla',
+        idInventario: payload.idInventario,
+        changes: payload.changes || []
+      });
+      await idbDelete('pending_deltas', payload.idInventario);
+      return res;
+    }
+    return { ok: true, local: true, pdfFileName: 'Inventario_Tabla.pdf' };
+  }
+
+  async function generarPdfFotos(payload) {
+    await flushPhotoOutbox();
+    if (isRemoteMode()) {
+      const res = await postRemote({
+        action: 'generarPdfFotos',
+        idInventario: payload.idInventario,
+        changes: payload.changes || []
+      });
+      return res;
+    }
+    return { ok: true, local: true, fotosPdfFileName: 'Registro_Fotografico.pdf' };
+  }
+
+  async function finalizarInventario(payload) {
+    await flushPhotoOutbox();
+    if (isRemoteMode()) {
+      const res = await postRemote({
+        action: 'finalizarInventario',
         idInventario: payload.idInventario,
         changes: payload.changes || []
       });
@@ -608,7 +632,7 @@
       saveLocalDb(db);
     }
     await idbDelete('pending_deltas', payload.idInventario);
-    return { ok: true, local: true, pdfFileName: 'Inventario.pdf', estado: 'Finalizado' };
+    return { ok: true, local: true, estado: 'Finalizado' };
   }
 
   global.Api = {
@@ -630,6 +654,8 @@
     getInventario: getInventario,
     syncDelta: syncDelta,
     uploadFotoWithPurge: uploadFotoWithPurge,
-    generarPdf: generarPdf
+    generarPdfTabla: generarPdfTabla,
+    generarPdfFotos: generarPdfFotos,
+    finalizarInventario: finalizarInventario
   };
 })(window);

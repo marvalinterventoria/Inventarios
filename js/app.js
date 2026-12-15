@@ -1,5 +1,5 @@
 /**
- * APP CONTROLLER EMPRESARIAL - PWA OFFLINE + PIN + CÁMARA EN RAM + CONTEO SIMULTÁNEO
+ * APP CONTROLLER EMPRESARIAL - UX AVANZADA + PWA OFFLINE + PIN PAD + CALCULADORA + BARRA ÍNDICE
  */
 (function () {
   'use strict';
@@ -11,11 +11,16 @@
     returnToNewInvAfterProject: false,
     parsedTxtCache: null,
 
+    // PIN Pad táctil 0-9
+    pinBuffer: '',
+    isVerifyingPin: false,
+
     activeInventario: null,
     activeItems: [],
     activeFotos: [],
     detailFilaIdx: null,
     detailMode: 'CONTAR',
+    activeFamilyScrollCod: '',
 
     filters: {
       query: '',
@@ -25,20 +30,20 @@
       familia: ''
     },
 
-    // Conteo simultáneo multiusuario (deltas por ítem)
-    dirtyMap: {}, // { [filaIdx]: { item, rev } }
+    // Conteo simultáneo multiusuario
+    dirtyMap: {},
     localRevCounter: 0,
     isSyncing: false,
     syncTimer: null,
     livePollInterval: null,
 
-    // PWA Install Prompt
+    // PWA
     deferredInstallPrompt: null,
 
-    // Cámara WebRTC directa a Drive (sin guardar en galería del dispositivo)
+    // Cámara WebRTC directa a Drive
     cameraStream: null,
     cameraFacing: 'environment',
-    cameraTargetContext: null // 'ITEM' | 'GENERAL'
+    cameraTargetContext: null
   };
 
   const els = {};
@@ -49,11 +54,12 @@
     initTheme();
     cacheDom();
     bindEvents();
+    initSheetDragToDismiss();
     registerPwaServiceWorker();
     initDefaultDate();
 
     Api.setOnAuthRevoked(function (msg) {
-      showPinGate(msg || 'Tu sesión expiró. Ingresa tu PIN nuevamente.');
+      showPinGate(msg || 'Sesión cerrada. Ingresa tu PIN.');
     });
 
     const session = Api.getSession();
@@ -68,7 +74,74 @@
   }
 
   // =========================================================
-  // PWA: SERVICE WORKER E INSTALACIÓN NATIVA
+  // MICRO-VIBRACIÓN HÁPTICA Y SKELETONS DE CARGA
+  // =========================================================
+  function haptic(pattern) {
+    if (navigator.vibrate) {
+      try { navigator.vibrate(pattern || 12); } catch (e) { /* ignore */ }
+    }
+  }
+
+  function buildSkeletonHtml(count) {
+    const rows = [];
+    for (let i = 0; i < (count || 4); i++) {
+      rows.push('<div class="skeleton-card"></div>');
+    }
+    return '<div class="skeleton-list">' + rows.join('') + '</div>';
+  }
+
+  // =========================================================
+  // ARRASTRE TÁCTIL (DRAG-TO-DISMISS) EN BOTTOM SHEETS
+  // =========================================================
+  function initSheetDragToDismiss() {
+    document.querySelectorAll('.modal-overlay').forEach(function (overlay) {
+      const sheet = overlay.querySelector('.sheet-card');
+      const handle = overlay.querySelector('.sheet-handle');
+      if (!sheet || !handle) return;
+
+      let startY = 0;
+      let currentDy = 0;
+      let dragging = false;
+
+      handle.addEventListener('touchstart', function (e) {
+        if (e.touches.length !== 1) return;
+        startY = e.touches[0].clientY;
+        currentDy = 0;
+        dragging = true;
+        sheet.style.transition = 'none';
+      }, { passive: true });
+
+      handle.addEventListener('touchmove', function (e) {
+        if (!dragging) return;
+        const dy = e.touches[0].clientY - startY;
+        if (dy > 0) {
+          currentDy = dy;
+          sheet.style.transform = 'translateY(' + dy + 'px)';
+        }
+      }, { passive: true });
+
+      handle.addEventListener('touchend', function () {
+        if (!dragging) return;
+        dragging = false;
+        sheet.style.transition = 'transform 0.2s ease';
+        if (currentDy > 85) {
+          sheet.style.transform = '';
+          sheet.style.transition = '';
+          overlay.classList.add('hidden');
+          if (overlay.id === 'modalItemDetail') flushSyncNow();
+        } else {
+          sheet.style.transform = 'translateY(0)';
+          setTimeout(function () {
+            sheet.style.transform = '';
+            sheet.style.transition = '';
+          }, 210);
+        }
+      });
+    });
+  }
+
+  // =========================================================
+  // PWA: SERVICE WORKER E INSTALACIÓN
   // =========================================================
   function registerPwaServiceWorker() {
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
@@ -84,7 +157,7 @@
     window.addEventListener('appinstalled', function () {
       state.deferredInstallPrompt = null;
       if (els.btnInstallPwa) els.btnInstallPwa.classList.add('hidden');
-      showToast('Aplicación instalada en tu dispositivo', 'success');
+      showToast('Aplicación instalada', 'success');
     });
 
     window.addEventListener('online', async function () {
@@ -97,7 +170,7 @@
       if (state.activeInventario && !isReadOnly()) {
         setSyncPillState('Modo Offline', 'syncing');
       }
-      showToast('Sin señal: puedes seguir contando en modo offline.', '');
+      showToast('Sin señal: trabajando en modo offline.', '');
     });
   }
 
@@ -140,6 +213,7 @@
   }
 
   function toggleThemeManual() {
+    haptic(10);
     const current = document.documentElement.getAttribute('data-theme') || 'light';
     const next = current === 'dark' ? 'light' : 'dark';
     localStorage.setItem(Api.STORAGE_KEYS.THEME_PREF, next);
@@ -157,10 +231,10 @@
     els.userDisplayName = document.getElementById('userDisplayName');
     els.toastBanner = document.getElementById('toastBanner');
 
-    // PIN Gate & Sesión
+    // PIN Pad 0-9 & Sesión
     els.pinLockScreen = document.getElementById('pinLockScreen');
-    els.formPinLogin = document.getElementById('formPinLogin');
-    els.inputPinAccess = document.getElementById('inputPinAccess');
+    els.pinDotsDisplay = document.getElementById('pinDotsDisplay');
+    els.pinKeypadGrid = document.getElementById('pinKeypadGrid');
     els.pinErrorMsg = document.getElementById('pinErrorMsg');
     els.btnSubmitPin = document.getElementById('btnSubmitPin');
     els.modalSesionUsuario = document.getElementById('modalSesionUsuario');
@@ -196,7 +270,7 @@
     els.btnNewProjectModal = document.getElementById('btnNewProjectModal');
     els.projectsGrid = document.getElementById('projectsGrid');
 
-    // Conteo
+    // Conteo y botones separados (PDF Tabla, PDF Fotos, Finalizar)
     els.activeInvProject = document.getElementById('activeInvProject');
     els.syncStatusPill = document.getElementById('syncStatusPill');
     els.activeInvDate = document.getElementById('activeInvDate');
@@ -205,9 +279,11 @@
     els.btnOpenGeneralPhotos = document.getElementById('btnOpenGeneralPhotos');
     els.generalPhotosCount = document.getElementById('generalPhotosCount');
     els.btnOpenExtraItem = document.getElementById('btnOpenExtraItem');
-    els.btnFinishPdf = document.getElementById('btnFinishPdf');
+    els.btnGenPdfTabla = document.getElementById('btnGenPdfTabla');
+    els.btnGenPdfFotos = document.getElementById('btnGenPdfFotos');
+    els.btnFinalizeInv = document.getElementById('btnFinalizeInv');
 
-    // Buscador único y filtros
+    // Buscador único, filtros y Barra Índice
     els.omniSearchInput = document.getElementById('omniSearchInput');
     els.btnClearSearchText = document.getElementById('btnClearSearchText');
     els.btnToggleFilterMenu = document.getElementById('btnToggleFilterMenu');
@@ -221,12 +297,13 @@
     els.resultsCounterText = document.getElementById('resultsCounterText');
     els.btnResetAllFilters = document.getElementById('btnResetAllFilters');
     els.activeFilterChips = document.getElementById('activeFilterChips');
+    els.familyIndexBar = document.getElementById('familyIndexBar');
 
     // Listas
     els.mobileCardsContainer = document.getElementById('mobileCardsContainer');
     els.desktopTableBody = document.getElementById('desktopTableBody');
 
-    // Ficha Detalle
+    // Ficha Detalle y Calculadora
     els.modalItemDetail = document.getElementById('modalItemDetail');
     els.detailPositionText = document.getElementById('detailPositionText');
     els.detailCodigoPill = document.getElementById('detailCodigoPill');
@@ -239,6 +316,9 @@
     els.btnModeNoContable = document.getElementById('btnModeNoContable');
     els.detailCantidadBlock = document.getElementById('detailCantidadBlock');
     els.detailInputCantidad = document.getElementById('detailInputCantidad');
+    els.calcFormulaPreview = document.getElementById('calcFormulaPreview');
+    els.btnToggleCalcPad = document.getElementById('btnToggleCalcPad');
+    els.calcPadPanel = document.getElementById('calcPadPanel');
     els.detailDiffBadge = document.getElementById('detailDiffBadge');
     els.detailInputObs = document.getElementById('detailInputObs');
     els.detailObsReqTag = document.getElementById('detailObsReqTag');
@@ -309,18 +389,33 @@
     els.btnThemeToggle.addEventListener('click', toggleThemeManual);
     els.btnInstallPwa.addEventListener('click', handleInstallPwaClick);
 
-    // PIN Login & Sesión
-    els.formPinLogin.addEventListener('submit', handlePinLoginSubmit);
+    // PIN Pad táctil 0-9 + soporte teclado físico en PC
+    els.pinKeypadGrid.addEventListener('click', function (e) {
+      const btn = e.target.closest('[data-pin-key]');
+      if (!btn || state.isVerifyingPin) return;
+      handlePinKeyInput(btn.dataset.pinKey);
+    });
+
+    document.addEventListener('keydown', function (e) {
+      if (els.pinLockScreen.classList.contains('hidden') || state.isVerifyingPin) return;
+      if (e.key >= '0' && e.key <= '9') {
+        e.preventDefault();
+        handlePinKeyInput(e.key);
+      } else if (e.key === 'Backspace') {
+        e.preventDefault();
+        handlePinKeyInput('BACK');
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        handlePinKeyInput('OK');
+      }
+    });
+
     els.btnUserChip.addEventListener('click', openSessionModal);
     els.btnLogoutPin.addEventListener('click', handleLogoutClick);
 
     // Cámara WebRTC directa
-    els.btnOpenItemDirectCam.addEventListener('click', function () {
-      startDirectCamera('ITEM');
-    });
-    els.btnOpenGenDirectCam.addEventListener('click', function () {
-      startDirectCamera('GENERAL');
-    });
+    els.btnOpenItemDirectCam.addEventListener('click', function () { startDirectCamera('ITEM'); });
+    els.btnOpenGenDirectCam.addEventListener('click', function () { startDirectCamera('GENERAL'); });
     els.btnCloseLiveCamera.addEventListener('click', stopDirectCameraAndClose);
     els.btnSwitchCameraFacing.addEventListener('click', switchCameraFacing);
     els.btnShutterCapture.addEventListener('click', captureFrameFromDirectCamera);
@@ -365,7 +460,7 @@
     });
     els.formProyecto.addEventListener('submit', handleSaveProjectSubmit);
 
-    // Buscador único y Popover "Filtrar por"
+    // Buscador único, Popover y Barra Índice de Familias
     els.omniSearchInput.addEventListener('input', function () {
       state.filters.query = els.omniSearchInput.value;
       els.btnClearSearchText.classList.toggle('hidden', !state.filters.query);
@@ -421,15 +516,59 @@
       renderItemsView();
     });
 
+    // Salto rápido al tocar una familia en la Barra Índice
+    els.familyIndexBar.addEventListener('click', function (e) {
+      const pill = e.target.closest('[data-jump-fam]');
+      if (!pill) return;
+      haptic(8);
+      const famCod = pill.dataset.jumpFam;
+      jumpToFamilySection(famCod);
+    });
+
+    // Scroll spy ligero para iluminar la familia visible en la Barra Índice
+    let scrollTicking = false;
+    window.addEventListener('scroll', function () {
+      if (scrollTicking) return;
+      scrollTicking = true;
+      window.requestAnimationFrame(function () {
+        updateActiveFamilyOnScroll();
+        scrollTicking = false;
+      });
+    }, { passive: true });
+
     // Listado de ítems
     els.mobileCardsContainer.addEventListener('click', handleItemListClick);
     els.desktopTableBody.addEventListener('click', handleItemListClick);
 
-    // Ficha de detalle del ítem
-    els.btnModeConforme.addEventListener('click', function () { setDetailMode('CONFORME'); });
-    els.btnModeContar.addEventListener('click', function () { setDetailMode('CONTAR'); });
-    els.btnModeNoContable.addEventListener('click', function () { setDetailMode('NO_CONTABLE'); });
+    // Ficha de detalle del ítem y Calculadora
+    els.btnModeConforme.addEventListener('click', function () { haptic(12); setDetailMode('CONFORME'); });
+    els.btnModeContar.addEventListener('click', function () { haptic(10); setDetailMode('CONTAR'); });
+    els.btnModeNoContable.addEventListener('click', function () { haptic(12); setDetailMode('NO_CONTABLE'); });
+
     els.detailInputCantidad.addEventListener('input', handleDetailCantidadInput);
+    els.detailInputCantidad.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        resolveFormulaInCantidadInput();
+      }
+    });
+    els.detailInputCantidad.addEventListener('blur', function () {
+      resolveFormulaInCantidadInput();
+    });
+
+    els.btnToggleCalcPad.addEventListener('click', function () {
+      if (isReadOnly() || state.detailMode !== 'CONTAR') return;
+      haptic(10);
+      const hidden = els.calcPadPanel.classList.toggle('hidden');
+      els.btnToggleCalcPad.classList.toggle('active', !hidden);
+    });
+
+    els.calcPadPanel.addEventListener('click', function (e) {
+      const keyBtn = e.target.closest('[data-calc]');
+      if (!keyBtn || isReadOnly()) return;
+      handleCalcPadKey(keyBtn.dataset.calc);
+    });
+
     els.detailInputObs.addEventListener('input', handleDetailObsInput);
     els.detailCheckVencimiento.addEventListener('change', handleDetailVencCheckChange);
     els.detailInputVencimiento.addEventListener('change', handleDetailVencDateChange);
@@ -443,14 +582,21 @@
       uploadPhotosForCurrentItem(els.inputItemGallery.files);
       els.inputItemGallery.value = '';
     });
-    els.btnPrevItem.addEventListener('click', function () { navigateDetailItem(-1); });
-    els.btnNextItem.addEventListener('click', function () { navigateDetailItem(1); });
+    els.btnPrevItem.addEventListener('click', function () {
+      resolveFormulaInCantidadInput();
+      navigateDetailItem(-1);
+    });
+    els.btnNextItem.addEventListener('click', function () {
+      resolveFormulaInCantidadInput();
+      navigateDetailItem(1);
+    });
     els.btnDoneItem.addEventListener('click', function () {
+      resolveFormulaInCantidadInput();
       closeModal('modalItemDetail');
       flushSyncNow();
     });
 
-    // Fotos generales, Ítem extra y PDF
+    // Fotos generales, Ítem extra y los 3 botones independientes (PDF Tabla, PDF Fotos, Finalizar)
     els.btnOpenGeneralPhotos.addEventListener('click', function () {
       els.genFotoUploadBlock.classList.toggle('hidden', isReadOnly());
       renderGeneralPhotosList();
@@ -467,11 +613,15 @@
 
     els.btnOpenExtraItem.addEventListener('click', openExtraItemModal);
     els.formItemExtra.addEventListener('submit', handleAddExtraItemSubmit);
-    els.btnFinishPdf.addEventListener('click', handleFinishPdfClick);
+
+    els.btnGenPdfTabla.addEventListener('click', handleGeneratePdfTablaClick);
+    els.btnGenPdfFotos.addEventListener('click', handleGeneratePdfFotosClick);
+    els.btnFinalizeInv.addEventListener('click', handleFinalizeInventoryClick);
 
     document.querySelectorAll('[data-close]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         const targetModal = btn.dataset.close;
+        if (targetModal === 'modalItemDetail') resolveFormulaInCantidadInput();
         closeModal(targetModal);
         if (targetModal === 'modalItemDetail') flushSyncNow();
       });
@@ -483,6 +633,7 @@
           if (overlay.id === 'modalLiveCamera') {
             stopDirectCameraAndClose();
           } else {
+            if (overlay.id === 'modalItemDetail') resolveFormulaInCantidadInput();
             overlay.classList.add('hidden');
             if (overlay.id === 'modalItemDetail') flushSyncNow();
           }
@@ -492,47 +643,83 @@
   }
 
   // =========================================================
-  // ACCESO CON PIN Y SESIÓN DE USUARIO
+  // TECLADO PIN PAD TÁCTIL 0-9
   // =========================================================
   function showPinGate(errorMessage) {
     stopLivePoll();
-    els.inputPinAccess.value = '';
+    state.pinBuffer = '';
+    renderPinDots();
     if (errorMessage) {
       els.pinErrorMsg.textContent = errorMessage;
       els.pinErrorMsg.classList.remove('hidden');
     } else {
+      els.pinErrorMsg.textContent = '';
       els.pinErrorMsg.classList.add('hidden');
     }
     els.pinLockScreen.classList.remove('hidden');
-    setTimeout(function () { els.inputPinAccess.focus(); }, 60);
   }
 
   function hidePinGate() {
     els.pinLockScreen.classList.add('hidden');
   }
 
-  async function handlePinLoginSubmit(e) {
-    e.preventDefault();
-    const pin = els.inputPinAccess.value.trim();
-    if (!pin) return;
+  function renderPinDots() {
+    const totalDots = Math.max(4, state.pinBuffer.length);
+    const html = [];
+    for (let i = 0; i < totalDots; i++) {
+      html.push('<span class="pin-dot ' + (i < state.pinBuffer.length ? 'filled' : '') + '"></span>');
+    }
+    els.pinDotsDisplay.innerHTML = html.join('');
+  }
+
+  function handlePinKeyInput(key) {
+    haptic(10);
+    els.pinErrorMsg.classList.add('hidden');
+
+    if (key === 'BACK') {
+      state.pinBuffer = state.pinBuffer.slice(0, -1);
+      renderPinDots();
+      return;
+    }
+
+    if (key === 'OK') {
+      if (state.pinBuffer.length === 0) return;
+      submitCurrentPinBuffer();
+      return;
+    }
+
+    if (state.pinBuffer.length < 10) {
+      state.pinBuffer += key;
+      renderPinDots();
+    }
+  }
+
+  async function submitCurrentPinBuffer() {
+    if (!state.pinBuffer || state.isVerifyingPin) return;
+    state.isVerifyingPin = true;
+    els.btnSubmitPin.disabled = true;
 
     try {
-      els.btnSubmitPin.disabled = true;
-      els.btnSubmitPin.textContent = 'Verificando...';
-      els.pinErrorMsg.classList.add('hidden');
-
-      await Api.loginPin(pin);
+      await Api.loginPin(state.pinBuffer);
+      haptic(18);
+      state.pinBuffer = '';
+      renderPinDots();
       hidePinGate();
       renderUserChip();
       await refreshInitialData();
       Api.flushPhotoOutbox();
     } catch (err) {
+      haptic([35, 45, 35]);
       els.pinErrorMsg.textContent = err.message || 'PIN incorrecto';
       els.pinErrorMsg.classList.remove('hidden');
-      els.inputPinAccess.select();
+      els.pinDotsDisplay.classList.remove('shake');
+      void els.pinDotsDisplay.offsetWidth;
+      els.pinDotsDisplay.classList.add('shake');
+      state.pinBuffer = '';
+      renderPinDots();
     } finally {
+      state.isVerifyingPin = false;
       els.btnSubmitPin.disabled = false;
-      els.btnSubmitPin.textContent = 'Desbloquear';
     }
   }
 
@@ -569,14 +756,13 @@
   }
 
   // =========================================================
-  // CÁMARA DIRECTA WEBRTC (CERO ALMACENAMIENTO EN GALERÍA)
+  // CÁMARA DIRECTA WEBRTC (SIN GUARDAR EN GALERÍA)
   // =========================================================
   async function startDirectCamera(targetContext) {
     if (isReadOnly()) return;
     state.cameraTargetContext = targetContext;
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      // Respaldo si el navegador no expone WebRTC
       if (targetContext === 'ITEM') els.inputItemCamFallback.click();
       else els.inputGenCamFallback.click();
       return;
@@ -596,7 +782,6 @@
       els.liveCameraVideo.srcObject = stream;
       openModal('modalLiveCamera');
     } catch (err) {
-      // Si el usuario denegó permiso WebRTC o está en contexto no seguro, usar fallback limpio
       if (targetContext === 'ITEM') els.inputItemCamFallback.click();
       else els.inputGenCamFallback.click();
     }
@@ -627,6 +812,7 @@
   async function captureFrameFromDirectCamera() {
     const video = els.liveCameraVideo;
     if (!video || !video.videoWidth) return;
+    haptic(15);
 
     const maxWidth = (window.APP_CONFIG && window.APP_CONFIG.PHOTO_MAX_WIDTH) || 1600;
     const quality = (window.APP_CONFIG && window.APP_CONFIG.PHOTO_QUALITY) || 0.8;
@@ -638,14 +824,12 @@
       w = maxWidth;
     }
 
-    // Capturar directamente en memoria RAM sin escribir en el almacenamiento ni galería del teléfono
     const canvas = document.createElement('canvas');
     canvas.width = w;
     canvas.height = h;
     const ctx = canvas.getContext('2d');
     ctx.drawImage(video, 0, 0, w, h);
     const base64Data = canvas.toDataURL('image/jpeg', quality);
-    // Liberar buffer gráfico del canvas inmediatamente
     canvas.width = 1;
     canvas.height = 1;
 
@@ -757,12 +941,15 @@
   }
 
   // =========================================================
-  // CARGA INICIAL: HOME Y PROYECTOS
+  // CARGA INICIAL CON SKELETONS SHIMMER
   // =========================================================
   async function refreshInitialData() {
     if (!Api.getSession()) return;
     try {
-      els.homeEmptyText.textContent = 'Sincronizando...';
+      if (state.inventarios.length === 0) {
+        els.homeEmptyState.classList.remove('hidden');
+        els.homeEmptyState.innerHTML = buildSkeletonHtml(3);
+      }
       const res = await Api.getInitData();
       state.proyectos = res.proyectos || [];
       state.inventarios = res.inventarios || [];
@@ -773,7 +960,8 @@
         showToast('Mostrando datos guardados en modo offline.', '');
       }
     } catch (err) {
-      els.homeEmptyText.textContent = 'No se pudo cargar la información.';
+      els.homeEmptyState.classList.remove('hidden');
+      els.homeEmptyState.innerHTML = '<p>No se pudo cargar la información.</p>';
       showToast(err.message, 'error');
     }
   }
@@ -786,7 +974,7 @@
       els.inProgressBlock.classList.add('hidden');
       els.completedBlock.classList.add('hidden');
       els.homeEmptyState.classList.remove('hidden');
-      els.homeEmptyText.textContent = 'Aún no hay inventarios registrados. Pulsa "+ Nuevo" para comenzar.';
+      els.homeEmptyState.innerHTML = '<p>Aún no hay inventarios registrados. Pulsa "+ Nuevo" para comenzar.</p>';
       return;
     }
 
@@ -1062,7 +1250,7 @@
   }
 
   // =========================================================
-  // MOTOR DE CONTEO SIMULTÁNEO MULTIUSUARIO (SYNC DELTA + POLL)
+  // CONTEO SIMULTÁNEO MULTIUSUARIO (SYNC DELTA + LIVE POLL)
   // =========================================================
   function setSyncPillState(text, mode) {
     els.syncStatusPill.textContent = text;
@@ -1097,6 +1285,7 @@
 
     Api.savePendingDeltaItem(state.activeInventario.idInventario, item);
     renderConteoProgress();
+    renderFamilyIndexBar();
 
     if (navigator.onLine === false) {
       setSyncPillState('Modo Offline', 'syncing');
@@ -1140,7 +1329,6 @@
 
       const res = await Api.syncDelta(invId, changesArray);
 
-      // Limpiar únicamente los ítems que no volvieron a editarse mientras viajaba la petición
       const syncedIdxs = [];
       sentSnapshot.forEach(function (s) {
         if (state.dirtyMap[s.key] && state.dirtyMap[s.key].rev === s.rev) {
@@ -1152,7 +1340,6 @@
         await Api.removeSyncedDeltas(invId, syncedIdxs);
       }
 
-      // Fusionar conteos simultáneos de otros compañeros sin pisar lo que este usuario tenga sucio o abierto
       if (Array.isArray(res.items)) {
         mergeServerItemsIntoActive(res.items);
       }
@@ -1197,6 +1384,7 @@
   }
 
   function mergeServerItemsIntoActive(serverItems) {
+    const savedScrollY = window.scrollY;
     const openModalIdx = (!els.modalItemDetail.classList.contains('hidden') && state.detailFilaIdx !== null)
       ? String(state.detailFilaIdx)
       : null;
@@ -1207,7 +1395,6 @@
       srvItem.tieneVencimiento = Boolean(srvItem.tieneVencimiento || srvItem.fechaVencimiento);
       srvItem.fechaVencimiento = srvItem.fechaVencimiento ? String(srvItem.fechaVencimiento).substring(0, 10) : '';
 
-      // Si este dispositivo tiene cambios pendientes o tiene este ítem abierto editándose, prevalece el local
       if (state.dirtyMap[k]) {
         return state.dirtyMap[k].item;
       }
@@ -1218,7 +1405,6 @@
       return srvItem;
     });
 
-    // Conservar cualquier ítem extra recién creado localmente que aún no esté en serverItems
     Object.keys(state.dirtyMap).forEach(function (k) {
       const dirtyIt = state.dirtyMap[k].item;
       if (dirtyIt.esExtra && !merged.some(function (m) { return String(m.filaIdx) === k; })) {
@@ -1229,14 +1415,20 @@
     state.activeItems = merged;
     renderConteoProgress();
     renderItemsView();
+    window.scrollTo(0, savedScrollY);
   }
 
   // =========================================================
-  // VISTA DE CONTEO / VISUALIZACIÓN
+  // VISTA DE CONTEO, BARRA ÍNDICE POR FAMILIA Y SKELETONS
   // =========================================================
   async function openInventarioById(idInventario) {
     try {
-      showToast('Abriendo inventario...', '');
+      els.desktopNavConteo.disabled = false;
+      els.dockBtnConteo.disabled = false;
+      els.mobileCardsContainer.innerHTML = buildSkeletonHtml(6);
+      els.desktopTableBody.innerHTML = '<tr><td colspan="5">' + buildSkeletonHtml(5) + '</td></tr>';
+      switchView('viewConteo');
+
       const res = await Api.getInventario(idInventario);
       state.activeInventario = res.inventario;
       state.dirtyMap = {};
@@ -1248,7 +1440,6 @@
         return it;
       });
 
-      // Reaplicar deltas offline pendientes guardados en IndexedDB para este inventario
       if (state.activeInventario.estado !== 'Finalizado') {
         const savedDeltas = await Api.getPendingDeltasMap(idInventario);
         const deltaKeys = Object.keys(savedDeltas);
@@ -1270,17 +1461,18 @@
       if (isReadOnly()) {
         stopLivePoll();
         setSyncPillState('Finalizado · Solo lectura', 'readonly');
-      } else if (navigator.onLine === false) {
-        setSyncPillState('Modo Offline', 'syncing');
-      } else if (Object.keys(state.dirtyMap).length > 0) {
-        setSyncPillState('Sincronizando cola...', 'syncing');
-        setTimeout(function () { runDeltaSync(false); }, 600);
       } else {
-        setSyncPillState('Sincronizado', '');
+        startLivePoll();
+        if (navigator.onLine === false) {
+          setSyncPillState('Modo Offline', 'syncing');
+        } else if (Object.keys(state.dirtyMap).length > 0) {
+          setSyncPillState('Sincronizando cola...', 'syncing');
+          setTimeout(function () { runDeltaSync(false); }, 600);
+        } else {
+          setSyncPillState('Sincronizado', '');
+        }
       }
 
-      els.desktopNavConteo.disabled = false;
-      els.dockBtnConteo.disabled = false;
       els.desktopActiveDot.classList.remove('hidden');
       els.dockActiveDot.classList.remove('hidden');
 
@@ -1289,9 +1481,9 @@
       renderConteoHeader();
       renderConteoProgress();
       renderItemsView();
-      switchView('viewConteo');
     } catch (err) {
       showToast(err.message, 'error');
+      switchView('viewHome');
     }
   }
 
@@ -1305,7 +1497,10 @@
     els.generalPhotosCount.textContent = String(state.activeFotos.length);
 
     els.btnOpenExtraItem.classList.toggle('hidden', readOnly);
-    els.btnFinishPdf.classList.toggle('hidden', readOnly);
+    els.btnGenPdfTabla.classList.toggle('hidden', readOnly);
+    els.btnGenPdfFotos.classList.toggle('hidden', readOnly);
+    els.btnFinalizeInv.classList.toggle('hidden', readOnly);
+
     if (readOnly) {
       setSyncPillState('Finalizado · Solo lectura', 'readonly');
     }
@@ -1430,6 +1625,9 @@
     }
   }
 
+  /**
+   * Filtra y ordena agrupando por Familia para navegación limpia con la Barra Índice
+   */
   function getFilteredItems() {
     const q = state.filters.query.trim().toLowerCase();
     const scope = state.filters.scope;
@@ -1437,7 +1635,7 @@
     const est = state.filters.estado;
     const fam = state.filters.familia;
 
-    return state.activeItems.filter(function (it) {
+    const list = state.activeItems.filter(function (it) {
       if (q) {
         const cod = String(it.codigo || '').toLowerCase();
         const desc = String(it.descripcion || '').toLowerCase();
@@ -1456,6 +1654,112 @@
       }
       return true;
     });
+
+    list.sort(function (a, b) {
+      const fa = String(a.familiaCod || '99');
+      const fb = String(b.familiaCod || '99');
+      if (fa !== fb) return fa.localeCompare(fb);
+      return Number(a.filaIdx || 0) - Number(b.filaIdx || 0);
+    });
+
+    return list;
+  }
+
+  function shortFamilyLabel(famDesc) {
+    const clean = String(famDesc || '').trim();
+    if (!clean) return 'Otros';
+    const firstWord = clean.split(/[\s,/]+/)[0];
+    return firstWord.charAt(0).toUpperCase() + firstWord.slice(1).toLowerCase();
+  }
+
+  function renderFamilyIndexBar(filteredList) {
+    const list = filteredList || getFilteredItems();
+    const groupsMap = new Map();
+
+    list.forEach(function (it) {
+      const cod = String(it.familiaCod || '00');
+      if (!groupsMap.has(cod)) {
+        groupsMap.set(cod, {
+          cod: cod,
+          shortName: shortFamilyLabel(it.familiaDesc),
+          total: 0,
+          done: 0
+        });
+      }
+      const g = groupsMap.get(cod);
+      g.total++;
+      if (it.estadoItem !== 'PENDIENTE') g.done++;
+    });
+
+    const groups = Array.from(groupsMap.values());
+    if (groups.length <= 1) {
+      els.familyIndexBar.classList.add('hidden');
+      els.familyIndexBar.innerHTML = '';
+      return;
+    }
+
+    if (!state.activeFamilyScrollCod || !groupsMap.has(state.activeFamilyScrollCod)) {
+      state.activeFamilyScrollCod = groups[0].cod;
+    }
+
+    els.familyIndexBar.classList.remove('hidden');
+    els.familyIndexBar.innerHTML = groups.map(function (g) {
+      const isComplete = g.done === g.total && g.total > 0;
+      const isActive = state.activeFamilyScrollCod === g.cod;
+      return '<button type="button" class="fam-idx-pill ' +
+        (isActive ? 'active ' : '') +
+        (isComplete ? 'done-fam' : '') +
+        '" data-jump-fam="' + escapeHtml(g.cod) + '">' +
+          '<span>' + escapeHtml(g.cod + ' · ' + g.shortName) + '</span>' +
+          '<span class="fam-idx-count">' + (isComplete ? '✓' : (g.done + '/' + g.total)) + '</span>' +
+        '</button>';
+    }).join('');
+  }
+
+  function jumpToFamilySection(famCod) {
+    state.activeFamilyScrollCod = famCod;
+    els.familyIndexBar.querySelectorAll('[data-jump-fam]').forEach(function (b) {
+      b.classList.toggle('active', b.dataset.jumpFam === famCod);
+    });
+
+    const isDesktop = window.innerWidth >= 1024;
+    const selector = isDesktop
+      ? '#desktopTableBody [data-fam-anchor="' + famCod + '"]'
+      : '#mobileCardsContainer [data-fam-anchor="' + famCod + '"]';
+    const targetEl = document.querySelector(selector);
+    if (targetEl) {
+      targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }
+
+  function updateActiveFamilyOnScroll() {
+    if (els.familyIndexBar.classList.contains('hidden')) return;
+    const isDesktop = window.innerWidth >= 1024;
+    const anchors = document.querySelectorAll(
+      isDesktop ? '#desktopTableBody [data-fam-anchor]' : '#mobileCardsContainer [data-fam-anchor]'
+    );
+    if (!anchors.length) return;
+
+    let currentCod = anchors[0].getAttribute('data-fam-anchor');
+    for (let i = 0; i < anchors.length; i++) {
+      const rect = anchors[i].getBoundingClientRect();
+      if (rect.top <= 135) {
+        currentCod = anchors[i].getAttribute('data-fam-anchor');
+      } else {
+        break;
+      }
+    }
+
+    if (currentCod && currentCod !== state.activeFamilyScrollCod) {
+      state.activeFamilyScrollCod = currentCod;
+      els.familyIndexBar.querySelectorAll('[data-jump-fam]').forEach(function (b) {
+        const match = b.dataset.jumpFam === currentCod;
+        b.classList.toggle('active', match);
+        if (match) {
+          b.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+        }
+      });
+    }
   }
 
   function getQtyDisplayInfo(it) {
@@ -1515,6 +1819,7 @@
   function renderItemsView() {
     const filtered = getFilteredItems();
     els.resultsCounterText.textContent = filtered.length + ' de ' + state.activeItems.length + ' ítems';
+    renderFamilyIndexBar(filtered);
 
     if (filtered.length === 0) {
       els.mobileCardsContainer.innerHTML = '<div class="empty-state glass-card">Sin resultados para este filtro.</div>';
@@ -1522,38 +1827,66 @@
       return;
     }
 
-    const cardsHtml = filtered.map(function (it) {
+    const cardsHtml = [];
+    const rowsHtml = [];
+    let lastFamMobile = null;
+    let lastFamDesktop = null;
+
+    filtered.forEach(function (it) {
+      const famCod = String(it.familiaCod || '00');
+      const famTitle = famCod + ' · ' + (it.familiaDesc || 'SIN FAMILIA');
       const qInfo = getQtyDisplayInfo(it);
       const expDot = isItemExpired(it) ? '<span class="exp-mini-tag">Vencido</span>' : '';
-      return '<div class="item-card glass-card" data-item-idx="' + it.filaIdx + '">' +
-        '<div class="item-card-main">' +
-          '<p class="item-card-desc">' + escapeHtml(it.descripcion) + '</p>' +
-          '<div class="item-card-sub">' +
-            '<span class="mono-code">' + escapeHtml(it.codigo) + '</span>' +
-            (it.etapa ? '<span class="mini-stage">' + escapeHtml(it.etapa) + '</span>' : '') +
-            expDot +
-          '</div>' +
-        '</div>' +
-        '<div class="item-card-right">' +
-          '<span class="qty-pill ' + qInfo.cls + '">' + escapeHtml(qInfo.text) + '</span>' +
-          buildCheckButtonHtml(it) +
-        '</div>' +
-      '</div>';
-    });
-    els.mobileCardsContainer.innerHTML = cardsHtml.join('');
 
-    const rowsHtml = filtered.map(function (it) {
-      const qInfo = getQtyDisplayInfo(it);
-      return '<tr data-item-idx="' + it.filaIdx + '">' +
-        '<td><span class="mono-code">' + escapeHtml(it.codigo) + '</span> ' +
-          (it.etapa ? '<span class="mini-stage">' + escapeHtml(it.etapa) + '</span>' : '') +
-        '</td>' +
-        '<td><strong>' + escapeHtml(it.descripcion) + '</strong></td>' +
-        '<td class="td-right"><span class="qty-pill ' + qInfo.cls + '">' + escapeHtml(qInfo.text) + '</span></td>' +
-        '<td><div class="table-obs-note">' + escapeHtml(qInfo.statusNote) + '</div></td>' +
-        '<td class="td-center">' + buildCheckButtonHtml(it) + '</td>' +
-      '</tr>';
+      if (famCod !== lastFamMobile) {
+        lastFamMobile = famCod;
+        cardsHtml.push(
+          '<div class="family-section-header" data-fam-anchor="' + escapeHtml(famCod) + '">' +
+            '<span>' + escapeHtml(famTitle) + '</span>' +
+          '</div>'
+        );
+      }
+
+      cardsHtml.push(
+        '<div class="item-card glass-card" data-item-idx="' + it.filaIdx + '">' +
+          '<div class="item-card-main">' +
+            '<p class="item-card-desc">' + escapeHtml(it.descripcion) + '</p>' +
+            '<div class="item-card-sub">' +
+              '<span class="mono-code">' + escapeHtml(it.codigo) + '</span>' +
+              (it.etapa ? '<span class="mini-stage">' + escapeHtml(it.etapa) + '</span>' : '') +
+              expDot +
+            '</div>' +
+          '</div>' +
+          '<div class="item-card-right">' +
+            '<span class="qty-pill ' + qInfo.cls + '">' + escapeHtml(qInfo.text) + '</span>' +
+            buildCheckButtonHtml(it) +
+          '</div>' +
+        '</div>'
+      );
+
+      if (famCod !== lastFamDesktop) {
+        lastFamDesktop = famCod;
+        rowsHtml.push(
+          '<tr class="family-table-row" data-fam-anchor="' + escapeHtml(famCod) + '">' +
+            '<td colspan="5">' + escapeHtml(famTitle) + '</td>' +
+          '</tr>'
+        );
+      }
+
+      rowsHtml.push(
+        '<tr data-item-idx="' + it.filaIdx + '">' +
+          '<td><span class="mono-code">' + escapeHtml(it.codigo) + '</span> ' +
+            (it.etapa ? '<span class="mini-stage">' + escapeHtml(it.etapa) + '</span>' : '') +
+          '</td>' +
+          '<td><strong>' + escapeHtml(it.descripcion) + '</strong></td>' +
+          '<td class="td-right"><span class="qty-pill ' + qInfo.cls + '">' + escapeHtml(qInfo.text) + '</span></td>' +
+          '<td><div class="table-obs-note">' + escapeHtml(qInfo.statusNote) + '</div></td>' +
+          '<td class="td-center">' + buildCheckButtonHtml(it) + '</td>' +
+        '</tr>'
+      );
     });
+
+    els.mobileCardsContainer.innerHTML = cardsHtml.join('');
     els.desktopTableBody.innerHTML = rowsHtml.join('');
   }
 
@@ -1567,6 +1900,7 @@
     if (checkBtn) {
       e.stopPropagation();
       if (isReadOnly()) return;
+      haptic(14);
       toggleQuickConforme(checkBtn.dataset.quickCheck);
       return;
     }
@@ -1637,7 +1971,7 @@
   }
 
   // =========================================================
-  // FICHA DESLIZABLE DEL ÍTEM
+  // FICHA DESLIZABLE Y CALCULADORA CON PARÉNTESIS Y PEMDAS
   // =========================================================
   function openItemDetailSheet(filaIdx) {
     const item = findItemByIdx(filaIdx);
@@ -1651,6 +1985,10 @@
     } else {
       state.detailMode = 'CONTAR';
     }
+
+    els.calcPadPanel.classList.add('hidden');
+    els.btnToggleCalcPad.classList.remove('active');
+    els.calcFormulaPreview.classList.add('hidden');
 
     populateDetailModal(item);
     openModal('modalItemDetail');
@@ -1674,10 +2012,10 @@
 
     els.detailInputObs.value = item.observacion || '';
     if (item.conforme) {
-      els.detailInputCantidad.value = item.disponible;
+      els.detailInputCantidad.value = String(item.disponible);
     } else {
       els.detailInputCantidad.value = (item.cantidad !== '' && item.cantidad !== null && item.cantidad !== undefined)
-        ? item.cantidad
+        ? String(item.cantidad)
         : '';
     }
 
@@ -1693,6 +2031,7 @@
     const item = findItemByIdx(state.detailFilaIdx);
     if (!item) return;
     state.detailMode = mode;
+    els.calcFormulaPreview.classList.add('hidden');
 
     if (mode === 'CONFORME') {
       item.conforme = true;
@@ -1700,7 +2039,9 @@
       item.cantidad = item.disponible;
       item.diferencia = 0;
       item.estadoItem = 'CONFORME';
-      els.detailInputCantidad.value = item.disponible;
+      els.detailInputCantidad.value = String(item.disponible);
+      els.calcPadPanel.classList.add('hidden');
+      els.btnToggleCalcPad.classList.remove('active');
     } else if (mode === 'NO_CONTABLE') {
       item.noContable = true;
       item.conforme = false;
@@ -1708,6 +2049,8 @@
       item.diferencia = '';
       item.estadoItem = 'NO_CONTABLE';
       els.detailInputCantidad.value = '';
+      els.calcPadPanel.classList.add('hidden');
+      els.btnToggleCalcPad.classList.remove('active');
       if (!els.detailInputObs.value.trim()) {
         els.detailInputObs.focus();
       }
@@ -1728,6 +2071,34 @@
     markItemChanged(item);
   }
 
+  function handleCalcPadKey(token) {
+    if (isReadOnly()) return;
+    const item = findItemByIdx(state.detailFilaIdx);
+    if (!item || item.noContable) return;
+    haptic(10);
+
+    if (state.detailMode === 'CONFORME') {
+      state.detailMode = 'CONTAR';
+      item.conforme = false;
+      els.detailInputCantidad.disabled = false;
+    }
+
+    let current = els.detailInputCantidad.value;
+
+    if (token === 'C') {
+      els.detailInputCantidad.value = '';
+    } else if (token === 'BACK') {
+      els.detailInputCantidad.value = current.slice(0, -1);
+    } else if (token === '=') {
+      resolveFormulaInCantidadInput();
+      return;
+    } else {
+      els.detailInputCantidad.value = current + token;
+    }
+
+    handleDetailCantidadInput();
+  }
+
   function handleDetailCantidadInput() {
     if (isReadOnly()) return;
     const item = findItemByIdx(state.detailFilaIdx);
@@ -1737,15 +2108,23 @@
     state.detailMode = 'CONTAR';
     const raw = els.detailInputCantidad.value.trim();
 
-    if (raw === '') {
+    if (!raw) {
       item.cantidad = '';
       item.diferencia = '';
       item.estadoItem = 'PENDIENTE';
+      els.calcFormulaPreview.classList.add('hidden');
     } else {
-      const num = parseFloat(raw);
-      if (!isNaN(num)) {
-        item.cantidad = num;
-        const dif = Math.round((num - Number(item.disponible || 0)) * 1000) / 1000;
+      const calcRes = MathCalc.evaluate(raw);
+      if (calcRes.isFormula) {
+        els.calcFormulaPreview.classList.remove('hidden');
+        els.calcFormulaPreview.textContent = calcRes.ok ? ('= ' + formatNumber(calcRes.value)) : '= ...';
+      } else {
+        els.calcFormulaPreview.classList.add('hidden');
+      }
+
+      if (calcRes.ok) {
+        item.cantidad = calcRes.value;
+        const dif = Math.round((calcRes.value - Number(item.disponible || 0)) * 1000) / 1000;
         item.diferencia = dif;
         item.estadoItem = (dif === 0) ? 'CONFORME' : 'DIFERENCIA';
       }
@@ -1754,6 +2133,19 @@
     syncDetailControlsVisual(item);
     refreshSingleItemDom(item);
     markItemChanged(item);
+  }
+
+  function resolveFormulaInCantidadInput() {
+    if (isReadOnly()) return;
+    const raw = els.detailInputCantidad.value.trim();
+    if (!raw) return;
+    const calcRes = MathCalc.evaluate(raw);
+    if (calcRes.isFormula && calcRes.ok) {
+      haptic(14);
+      els.detailInputCantidad.value = String(calcRes.value);
+      els.calcFormulaPreview.classList.add('hidden');
+      handleDetailCantidadInput();
+    }
   }
 
   function handleDetailObsInput() {
@@ -1809,6 +2201,7 @@
     els.detailCheckVencimiento.disabled = ro;
     els.detailInputVencimiento.disabled = ro;
     els.detailPhotoActionsWrap.classList.toggle('hidden', ro);
+    els.btnToggleCalcPad.classList.toggle('hidden', ro || state.detailMode !== 'CONTAR');
 
     if (state.detailMode === 'NO_CONTABLE') {
       els.detailCantidadBlock.classList.add('hidden');
@@ -1851,6 +2244,7 @@
   }
 
   function navigateDetailItem(direction) {
+    haptic(10);
     const list = getFilteredItems();
     const pos = list.findIndex(function (x) { return String(x.filaIdx) === String(state.detailFilaIdx); });
     const nextIdx = pos + direction;
@@ -1860,7 +2254,7 @@
   }
 
   // =========================================================
-  // REGISTRO FOTOGRÁFICO DIRECTO A DRIVE (SIN QUEDAR EN DISPOSITIVO)
+  // REGISTRO FOTOGRÁFICO DIRECTO A DRIVE
   // =========================================================
   async function sendBase64PhotoForCurrentItem(base64Data) {
     if (isReadOnly() || !state.activeInventario) return;
@@ -1989,7 +2383,7 @@
   }
 
   // =========================================================
-  // ÍTEM EXTRA (CON ID GLOBAL SIN COLISIÓN MULTIUSUARIO) Y PDFs
+  // ÍTEM EXTRA + 3 ACCIONES SEPARADAS: PDF TABLA / PDF FOTOS / FINALIZAR
   // =========================================================
   function openExtraItemModal() {
     if (isReadOnly()) return;
@@ -2003,7 +2397,6 @@
     e.preventDefault();
     if (isReadOnly()) return;
 
-    // ID basado en timestamp para que dos usuarios simultáneos nunca colisionen
     const uniqueIdx = Date.now();
     const cant = parseFloat(els.extraCantidad.value);
 
@@ -2038,49 +2431,142 @@
     showToast('Ítem extra agregado', 'success');
   }
 
-  async function handleFinishPdfClick() {
-    if (!state.activeInventario || isReadOnly()) return;
-
-    if (navigator.onLine === false) {
-      showToast('Necesitas conexión a internet para generar los PDFs en Google Drive.', 'error');
-      return;
-    }
-
-    // Sincronizar últimos cambios con compañeros antes de validar cierre
-    await flushSyncNow();
-    await runDeltaSync(true);
-
-    // 1. Verificar ítems con requisitos faltantes
+  function checkIncompleteItemsAndHighlight() {
     const incompletos = state.activeItems.filter(function (it) {
       return Boolean(getMissingRequirement(it));
     });
-
     if (incompletos.length > 0) {
       resetFilters();
       state.filters.estado = 'SIN_REQ';
       updateFilterUiState();
       renderItemsView();
       showToast('Completa los datos pendientes en ' + incompletos.length + ' ítem(s) resaltado(s).', 'error');
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * 1. Botón "PDF Tabla": genera o actualiza en Drive el PDF de la tabla SIN finalizar el inventario.
+   */
+  async function handleGeneratePdfTablaClick() {
+    if (!state.activeInventario || isReadOnly()) return;
+    if (navigator.onLine === false) {
+      showToast('Necesitas conexión a internet para generar el PDF en Google Drive.', 'error');
       return;
     }
 
-    // 2. Advertencia si faltan elementos por contar
+    await flushSyncNow();
+    await runDeltaSync(true);
+
+    if (!checkIncompleteItemsAndHighlight()) return;
+
     const pendientes = state.activeItems.filter(function (it) { return it.estadoItem === 'PENDIENTE'; });
     if (pendientes.length > 0) {
-      const ok = confirm('Atención: Faltan ' + pendientes.length + ' elemento(s) por revisar.\n¿Deseas finalizar el inventario y generar el PDF de todas formas?');
+      const ok = confirm(
+        'Faltan ' + pendientes.length + ' elemento(s) por revisar.\n' +
+        '¿Deseas generar el PDF de la tabla en Drive de todas formas? (El inventario seguirá abierto para seguir editando).'
+      );
       if (!ok) return;
     }
 
     try {
-      els.btnFinishPdf.disabled = true;
-      setSyncPillState('Generando PDFs...', 'syncing');
+      els.btnGenPdfTabla.disabled = true;
+      setSyncPillState('Generando PDF Tabla...', 'syncing');
 
       const remainingChanges = Object.keys(state.dirtyMap).map(function (k) { return state.dirtyMap[k].item; });
-      const res = await Api.generarPdf({
+      await Api.generarPdfTabla({
         idInventario: state.activeInventario.idInventario,
         changes: remainingChanges
       });
 
+      state.dirtyMap = {};
+      setSyncPillState('PDF Tabla en Drive', '');
+      showToast('PDF de la Tabla actualizado en Drive. Puedes revisarlo y seguir corrigiendo si lo necesitas.', 'success');
+    } catch (err) {
+      setSyncPillState('Error PDF', 'error');
+      showToast(err.message, 'error');
+    } finally {
+      els.btnGenPdfTabla.disabled = false;
+    }
+  }
+
+  /**
+   * 2. Botón "PDF Fotos": genera o actualiza en Drive el PDF de imágenes (1° generales, 2° por producto) SIN finalizar.
+   */
+  async function handleGeneratePdfFotosClick() {
+    if (!state.activeInventario || isReadOnly()) return;
+    if (navigator.onLine === false) {
+      showToast('Necesitas conexión a internet para generar el PDF en Google Drive.', 'error');
+      return;
+    }
+
+    await Api.flushPhotoOutbox();
+    await flushSyncNow();
+
+    if (state.activeFotos.length === 0) {
+      showToast('Aún no hay fotografías tomadas en este inventario.', 'error');
+      return;
+    }
+
+    try {
+      els.btnGenPdfFotos.disabled = true;
+      setSyncPillState('Generando PDF Fotos...', 'syncing');
+
+      const remainingChanges = Object.keys(state.dirtyMap).map(function (k) { return state.dirtyMap[k].item; });
+      await Api.generarPdfFotos({
+        idInventario: state.activeInventario.idInventario,
+        changes: remainingChanges
+      });
+
+      setSyncPillState('PDF Fotos en Drive', '');
+      showToast('Informe PDF de Registro Fotográfico actualizado en Google Drive.', 'success');
+    } catch (err) {
+      setSyncPillState('Error PDF Fotos', 'error');
+      showToast(err.message, 'error');
+    } finally {
+      els.btnGenPdfFotos.disabled = false;
+    }
+  }
+
+  /**
+   * 3. Botón "Finalizar": cierra definitivamente el inventario pasándolo a Solo Visualización.
+   */
+  async function handleFinalizeInventoryClick() {
+    if (!state.activeInventario || isReadOnly()) return;
+    if (navigator.onLine === false) {
+      showToast('Necesitas conexión a internet para finalizar el inventario.', 'error');
+      return;
+    }
+
+    await flushSyncNow();
+    await runDeltaSync(true);
+
+    if (!checkIncompleteItemsAndHighlight()) return;
+
+    const pendientes = state.activeItems.filter(function (it) { return it.estadoItem === 'PENDIENTE'; });
+    const warnText = pendientes.length > 0
+      ? ('Atención: Aún faltan ' + pendientes.length + ' elemento(s) por revisar.\n\n')
+      : '';
+
+    const confirmClose = confirm(
+      warnText +
+      '¿Finalizar definitivamente este inventario?\n' +
+      'Una vez finalizado pasará a modo Solo Visualización y ya no podrá modificarse.'
+    );
+    if (!confirmClose) return;
+
+    try {
+      els.btnFinalizeInv.disabled = true;
+      setSyncPillState('Finalizando...', 'syncing');
+
+      const remainingChanges = Object.keys(state.dirtyMap).map(function (k) { return state.dirtyMap[k].item; });
+      await Api.finalizarInventario({
+        idInventario: state.activeInventario.idInventario,
+        changes: remainingChanges
+      });
+
+      haptic(20);
       state.dirtyMap = {};
       state.activeInventario.estado = 'Finalizado';
       stopLivePoll();
@@ -2088,16 +2574,12 @@
       renderConteoHeader();
       renderItemsView();
       await refreshInitialData();
-
-      const msg = res.fotosPdfGenerado
-        ? 'Inventario finalizado: se guardaron el PDF de Inventario y el PDF de Registro Fotográfico en Drive.'
-        : 'Inventario finalizado y PDF guardado en Google Drive.';
-      showToast(msg, 'success');
+      showToast('Inventario finalizado y bloqueado en modo solo visualización.', 'success');
     } catch (err) {
-      setSyncPillState('Error PDF', 'error');
+      setSyncPillState('Error al finalizar', 'error');
       showToast(err.message, 'error');
     } finally {
-      els.btnFinishPdf.disabled = false;
+      els.btnFinalizeInv.disabled = false;
     }
   }
 })();

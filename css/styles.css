@@ -736,6 +736,7 @@ html, body {
 
 .conteo-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
@@ -1647,7 +1648,7 @@ html, body {
   color: var(--ok-text);
 }
 
-/* Pantalla de bloqueo por PIN */
+/* Pantalla de bloqueo con Teclado PIN Táctil 0-9 */
 .pin-gate-overlay {
   position: fixed;
   inset: 0;
@@ -1661,53 +1662,359 @@ html, body {
 
 .pin-card {
   width: 100%;
-  max-width: 360px;
-  border-radius: 24px;
-  padding: 28px 24px;
+  max-width: 340px;
+  border-radius: 28px;
+  padding: 26px 22px 24px;
   text-align: center;
 }
 
 .pin-brand-icon {
-  width: 52px;
-  height: 52px;
-  border-radius: 16px;
+  width: 48px;
+  height: 48px;
+  border-radius: 15px;
   background: var(--accent-soft);
   color: var(--accent-text);
   display: flex;
   align-items: center;
   justify-content: center;
-  margin: 0 auto 14px;
+  margin: 0 auto 12px;
 }
 
 .pin-brand-icon svg {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
 }
 
 .pin-card h2 {
   margin: 0;
-  font-size: 19px;
+  font-size: 18px;
   font-weight: 700;
 }
 
-.pin-form {
-  margin-top: 18px;
+.pin-dots-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 28px;
+  margin: 18px 0 10px;
 }
 
-.pin-input {
-  text-align: center;
-  font-size: 24px;
-  letter-spacing: 0.35em;
-  font-weight: 700;
-  height: 52px;
+.pin-dot {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2px solid var(--text-muted);
+  background: transparent;
+  transition: all 0.14s ease;
+}
+
+.pin-dot.filled {
+  background: var(--accent);
+  border-color: var(--accent);
+  transform: scale(1.12);
+}
+
+.pin-dots-row.shake {
+  animation: pinShake 0.36s ease;
+}
+
+@keyframes pinShake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-8px); }
+  40%, 80% { transform: translateX(8px); }
 }
 
 .pin-error {
   display: block;
-  margin-top: 8px;
+  min-height: 18px;
+  margin-bottom: 8px;
   font-size: 12.5px;
   font-weight: 600;
   color: var(--danger-text);
+}
+
+.pin-keypad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  max-width: 256px;
+  margin: 12px auto 0;
+}
+
+.pin-key {
+  width: 68px;
+  height: 68px;
+  margin: 0 auto;
+  border-radius: 50%;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-input);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 22px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  user-select: none;
+  transition: transform 0.1s ease, background 0.15s ease;
+}
+
+.pin-key:hover:not(:disabled) {
+  background: var(--glass-bg-hover);
+}
+
+.pin-key:active:not(:disabled) {
+  transform: scale(0.91);
+  background: var(--accent-soft);
+}
+
+.pin-key.fn {
+  font-size: 19px;
+  color: var(--text-secondary);
+}
+
+.pin-key.ok {
+  background: var(--accent);
+  color: #ffffff;
+  border-color: var(--accent);
+  font-size: 21px;
+}
+
+.pin-key:disabled {
+  opacity: 0.45;
+  cursor: wait;
+}
+
+/* Barra Índice Horizontal por Familias */
+.family-index-bar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  overflow-x: auto;
+  padding: 2px 2px 10px;
+  margin-bottom: 6px;
+  scrollbar-width: none;
+}
+
+.family-index-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.fam-idx-pill {
+  flex-shrink: 0;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.16s ease;
+}
+
+.fam-idx-pill:hover {
+  background: var(--glass-bg-hover);
+  color: var(--text-primary);
+}
+
+.fam-idx-pill.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.fam-idx-pill.done-fam:not(.active) {
+  border-color: var(--ok);
+  color: var(--ok-text);
+}
+
+.fam-idx-count {
+  font-size: 10.5px;
+  opacity: 0.82;
+}
+
+.family-section-header {
+  scroll-margin-top: 76px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 6px 4px;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.glass-table tr.family-table-row td {
+  scroll-margin-top: 76px;
+  background: var(--glass-divider);
+  padding: 7px 16px;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-secondary);
+  cursor: default;
+}
+
+/* Calculadora Matemática Integrada en Cantidad */
+.qty-calc-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.qty-expr-input {
+  padding-right: 92px;
+  font-family: var(--font-mono);
+}
+
+.calc-preview-tag {
+  position: absolute;
+  right: 46px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 7px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  pointer-events: none;
+}
+
+.calc-toggle-btn {
+  position: absolute;
+  right: 6px;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.calc-toggle-btn.active {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+
+.calc-toggle-btn svg {
+  width: 17px;
+  height: 17px;
+}
+
+.calc-pad-panel {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin-top: 8px;
+  padding: 10px;
+  border-radius: 14px;
+  background: var(--glass-input);
+  border: 1px solid var(--glass-border);
+}
+
+.calc-key {
+  height: 40px;
+  border-radius: 10px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 15.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.08s ease, background 0.12s ease;
+}
+
+.calc-key:active {
+  transform: scale(0.94);
+}
+
+.calc-key.op {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.calc-key.util {
+  color: var(--danger-text);
+  background: var(--danger-soft);
+}
+
+.calc-key.eq {
+  background: var(--accent);
+  color: #ffffff;
+  border-color: var(--accent);
+}
+
+/* Shimmer Glass Skeletons (Esqueletos animados de carga) */
+.skeleton-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.skeleton-card {
+  height: 66px;
+  border-radius: 16px;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  position: relative;
+  overflow: hidden;
+}
+
+.skeleton-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.24),
+    transparent
+  );
+  animation: glassShimmer 1.35s infinite;
+}
+
+[data-theme="dark"] .skeleton-card::after {
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.08),
+    transparent
+  );
+}
+
+@keyframes glassShimmer {
+  100% { transform: translateX(100%); }
+}
+
+.sheet-handle {
+  width: 44px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--text-muted);
+  opacity: 0.35;
+  margin: 0 auto 10px;
+  cursor: grab;
+  touch-action: none;
 }
 
 .session-info-box {

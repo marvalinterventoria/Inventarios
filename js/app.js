@@ -20,7 +20,7 @@
     activeFotos: [],
     detailFilaIdx: null,
     detailMode: 'CONTAR',
-    activeFamilyScrollCod: '',
+    scrollBubbleHideTimer: null,
 
     filters: {
       query: '',
@@ -297,7 +297,8 @@
     els.resultsCounterText = document.getElementById('resultsCounterText');
     els.btnResetAllFilters = document.getElementById('btnResetAllFilters');
     els.activeFilterChips = document.getElementById('activeFilterChips');
-    els.familyIndexBar = document.getElementById('familyIndexBar');
+    els.alphaScrollTrack = document.getElementById('alphaScrollTrack');
+    els.alphaScrollBubble = document.getElementById('alphaScrollBubble');
 
     // Listas
     els.mobileCardsContainer = document.getElementById('mobileCardsContainer');
@@ -516,22 +517,13 @@
       renderItemsView();
     });
 
-    // Salto rápido al tocar una familia en la Barra Índice
-    els.familyIndexBar.addEventListener('click', function (e) {
-      const pill = e.target.closest('[data-jump-fam]');
-      if (!pill) return;
-      haptic(8);
-      const famCod = pill.dataset.jumpFam;
-      jumpToFamilySection(famCod);
-    });
-
-    // Scroll spy ligero para iluminar la familia visible en la Barra Índice
+    // Indicador flotante en la barra de scroll (muestra la letra A-Z actual sin interferir con el scroll)
     let scrollTicking = false;
     window.addEventListener('scroll', function () {
       if (scrollTicking) return;
       scrollTicking = true;
       window.requestAnimationFrame(function () {
-        updateActiveFamilyOnScroll();
+        updateAlphaScrollBubble();
         scrollTicking = false;
       });
     }, { passive: true });
@@ -876,6 +868,10 @@
       startLivePoll();
     } else {
       stopLivePoll();
+    }
+    if (viewId !== 'viewConteo' && els.alphaScrollTrack) {
+      els.alphaScrollTrack.classList.remove('visible');
+      els.alphaScrollTrack.classList.add('hidden');
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -1285,7 +1281,6 @@
 
     Api.savePendingDeltaItem(state.activeInventario.idInventario, item);
     renderConteoProgress();
-    renderFamilyIndexBar();
 
     if (navigator.onLine === false) {
       setSyncPillState('Modo Offline', 'syncing');
@@ -1626,7 +1621,20 @@
   }
 
   /**
-   * Filtra y ordena agrupando por Familia para navegación limpia con la Barra Índice
+   * Obtiene la letra inicial limpia (A-Z, Ñ o #) a partir de la descripción del ítem
+   */
+  function getItemInitialLetter(descripcion) {
+    const clean = String(descripcion || '').replace(/^[^a-zA-ZáéíóúÁÉÍÓÚñÑ0-9]+/, '').trim();
+    if (!clean) return '#';
+    const first = clean.charAt(0).toUpperCase();
+    if (first === 'Ñ') return 'Ñ';
+    const base = first.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    if (base >= 'A' && base <= 'Z') return base;
+    return '#';
+  }
+
+  /**
+   * Filtra y ordena el listado alfabéticamente por Descripción (A -> Z)
    */
   function getFilteredItems() {
     const q = state.filters.query.trim().toLowerCase();
@@ -1656,110 +1664,62 @@
     });
 
     list.sort(function (a, b) {
-      const fa = String(a.familiaCod || '99');
-      const fb = String(b.familiaCod || '99');
-      if (fa !== fb) return fa.localeCompare(fb);
-      return Number(a.filaIdx || 0) - Number(b.filaIdx || 0);
+      const cmp = String(a.descripcion || '').localeCompare(String(b.descripcion || ''), 'es', {
+        sensitivity: 'base',
+        numeric: true
+      });
+      if (cmp !== 0) return cmp;
+      const etCmp = String(a.etapa || '').localeCompare(String(b.etapa || ''));
+      if (etCmp !== 0) return etCmp;
+      return String(a.codigo || '').localeCompare(String(b.codigo || ''), undefined, { numeric: true });
     });
 
     return list;
   }
 
-  function shortFamilyLabel(famDesc) {
-    const clean = String(famDesc || '').trim();
-    if (!clean) return 'Otros';
-    const firstWord = clean.split(/[\s,/]+/)[0];
-    return firstWord.charAt(0).toUpperCase() + firstWord.slice(1).toLowerCase();
-  }
+  /**
+   * Actualiza la burbuja de letra (A-Z) junto a la barra de scroll según la posición actual
+   */
+  function updateAlphaScrollBubble() {
+    const viewConteo = document.getElementById('viewConteo');
+    if (!viewConteo || viewConteo.classList.contains('hidden')) return;
 
-  function renderFamilyIndexBar(filteredList) {
-    const list = filteredList || getFilteredItems();
-    const groupsMap = new Map();
-
-    list.forEach(function (it) {
-      const cod = String(it.familiaCod || '00');
-      if (!groupsMap.has(cod)) {
-        groupsMap.set(cod, {
-          cod: cod,
-          shortName: shortFamilyLabel(it.familiaDesc),
-          total: 0,
-          done: 0
-        });
-      }
-      const g = groupsMap.get(cod);
-      g.total++;
-      if (it.estadoItem !== 'PENDIENTE') g.done++;
-    });
-
-    const groups = Array.from(groupsMap.values());
-    if (groups.length <= 1) {
-      els.familyIndexBar.classList.add('hidden');
-      els.familyIndexBar.innerHTML = '';
+    const docEl = document.documentElement;
+    const maxScroll = docEl.scrollHeight - window.innerHeight;
+    if (maxScroll <= 120) {
+      els.alphaScrollTrack.classList.remove('visible');
       return;
     }
 
-    if (!state.activeFamilyScrollCod || !groupsMap.has(state.activeFamilyScrollCod)) {
-      state.activeFamilyScrollCod = groups[0].cod;
-    }
-
-    els.familyIndexBar.classList.remove('hidden');
-    els.familyIndexBar.innerHTML = groups.map(function (g) {
-      const isComplete = g.done === g.total && g.total > 0;
-      const isActive = state.activeFamilyScrollCod === g.cod;
-      return '<button type="button" class="fam-idx-pill ' +
-        (isActive ? 'active ' : '') +
-        (isComplete ? 'done-fam' : '') +
-        '" data-jump-fam="' + escapeHtml(g.cod) + '">' +
-          '<span>' + escapeHtml(g.cod + ' · ' + g.shortName) + '</span>' +
-          '<span class="fam-idx-count">' + (isComplete ? '✓' : (g.done + '/' + g.total)) + '</span>' +
-        '</button>';
-    }).join('');
-  }
-
-  function jumpToFamilySection(famCod) {
-    state.activeFamilyScrollCod = famCod;
-    els.familyIndexBar.querySelectorAll('[data-jump-fam]').forEach(function (b) {
-      b.classList.toggle('active', b.dataset.jumpFam === famCod);
-    });
+    const ratio = Math.max(0, Math.min(1, window.scrollY / maxScroll));
+    const topPct = 4 + ratio * 92; // Mantiene la burbuja dentro del carril (4% a 96%)
 
     const isDesktop = window.innerWidth >= 1024;
-    const selector = isDesktop
-      ? '#desktopTableBody [data-fam-anchor="' + famCod + '"]'
-      : '#mobileCardsContainer [data-fam-anchor="' + famCod + '"]';
-    const targetEl = document.querySelector(selector);
-    if (targetEl) {
-      targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-  }
-
-  function updateActiveFamilyOnScroll() {
-    if (els.familyIndexBar.classList.contains('hidden')) return;
-    const isDesktop = window.innerWidth >= 1024;
-    const anchors = document.querySelectorAll(
-      isDesktop ? '#desktopTableBody [data-fam-anchor]' : '#mobileCardsContainer [data-fam-anchor]'
+    const itemsDom = document.querySelectorAll(
+      isDesktop ? '#desktopTableBody tr[data-alpha]' : '#mobileCardsContainer .item-card[data-alpha]'
     );
-    if (!anchors.length) return;
+    if (!itemsDom.length) return;
 
-    let currentCod = anchors[0].getAttribute('data-fam-anchor');
-    for (let i = 0; i < anchors.length; i++) {
-      const rect = anchors[i].getBoundingClientRect();
-      if (rect.top <= 135) {
-        currentCod = anchors[i].getAttribute('data-fam-anchor');
-      } else {
+    // Tomar el ítem que pasa por la zona de lectura (aprox. a 130px del borde superior)
+    let currentLetter = itemsDom[0].getAttribute('data-alpha') || 'A';
+    const targetY = 135;
+    for (let i = 0; i < itemsDom.length; i++) {
+      const rect = itemsDom[i].getBoundingClientRect();
+      if (rect.bottom >= targetY) {
+        currentLetter = itemsDom[i].getAttribute('data-alpha') || currentLetter;
         break;
       }
     }
 
-    if (currentCod && currentCod !== state.activeFamilyScrollCod) {
-      state.activeFamilyScrollCod = currentCod;
-      els.familyIndexBar.querySelectorAll('[data-jump-fam]').forEach(function (b) {
-        const match = b.dataset.jumpFam === currentCod;
-        b.classList.toggle('active', match);
-        if (match) {
-          b.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
-        }
-      });
-    }
+    els.alphaScrollTrack.classList.remove('hidden');
+    els.alphaScrollBubble.textContent = currentLetter;
+    els.alphaScrollBubble.style.top = topPct.toFixed(2) + '%';
+    els.alphaScrollTrack.classList.add('visible');
+
+    clearTimeout(state.scrollBubbleHideTimer);
+    state.scrollBubbleHideTimer = setTimeout(function () {
+      els.alphaScrollTrack.classList.remove('visible');
+    }, 950);
   }
 
   function getQtyDisplayInfo(it) {
@@ -1819,9 +1779,9 @@
   function renderItemsView() {
     const filtered = getFilteredItems();
     els.resultsCounterText.textContent = filtered.length + ' de ' + state.activeItems.length + ' ítems';
-    renderFamilyIndexBar(filtered);
 
     if (filtered.length === 0) {
+      els.alphaScrollTrack.classList.add('hidden');
       els.mobileCardsContainer.innerHTML = '<div class="empty-state glass-card">Sin resultados para este filtro.</div>';
       els.desktopTableBody.innerHTML = '<tr><td colspan="5" class="empty-state">Sin resultados para este filtro.</td></tr>';
       return;
@@ -1829,26 +1789,21 @@
 
     const cardsHtml = [];
     const rowsHtml = [];
-    let lastFamMobile = null;
-    let lastFamDesktop = null;
+    let lastLetterMobile = null;
+    let lastLetterDesktop = null;
 
     filtered.forEach(function (it) {
-      const famCod = String(it.familiaCod || '00');
-      const famTitle = famCod + ' · ' + (it.familiaDesc || 'SIN FAMILIA');
+      const letter = getItemInitialLetter(it.descripcion);
       const qInfo = getQtyDisplayInfo(it);
       const expDot = isItemExpired(it) ? '<span class="exp-mini-tag">Vencido</span>' : '';
 
-      if (famCod !== lastFamMobile) {
-        lastFamMobile = famCod;
-        cardsHtml.push(
-          '<div class="family-section-header" data-fam-anchor="' + escapeHtml(famCod) + '">' +
-            '<span>' + escapeHtml(famTitle) + '</span>' +
-          '</div>'
-        );
+      if (letter !== lastLetterMobile) {
+        lastLetterMobile = letter;
+        cardsHtml.push('<div class="alpha-divider">' + escapeHtml(letter) + '</div>');
       }
 
       cardsHtml.push(
-        '<div class="item-card glass-card" data-item-idx="' + it.filaIdx + '">' +
+        '<div class="item-card glass-card" data-item-idx="' + it.filaIdx + '" data-alpha="' + escapeHtml(letter) + '">' +
           '<div class="item-card-main">' +
             '<p class="item-card-desc">' + escapeHtml(it.descripcion) + '</p>' +
             '<div class="item-card-sub">' +
@@ -1864,17 +1819,15 @@
         '</div>'
       );
 
-      if (famCod !== lastFamDesktop) {
-        lastFamDesktop = famCod;
+      if (letter !== lastLetterDesktop) {
+        lastLetterDesktop = letter;
         rowsHtml.push(
-          '<tr class="family-table-row" data-fam-anchor="' + escapeHtml(famCod) + '">' +
-            '<td colspan="5">' + escapeHtml(famTitle) + '</td>' +
-          '</tr>'
+          '<tr class="alpha-table-row"><td colspan="5">' + escapeHtml(letter) + '</td></tr>'
         );
       }
 
       rowsHtml.push(
-        '<tr data-item-idx="' + it.filaIdx + '">' +
+        '<tr data-item-idx="' + it.filaIdx + '" data-alpha="' + escapeHtml(letter) + '">' +
           '<td><span class="mono-code">' + escapeHtml(it.codigo) + '</span> ' +
             (it.etapa ? '<span class="mini-stage">' + escapeHtml(it.etapa) + '</span>' : '') +
           '</td>' +

@@ -1,15 +1,15 @@
 /**
- * CLIENTE API PARA GOOGLE APPS SCRIPT + RESPALDO LOCAL (MODO PRUEBA Y BORRADOR)
+ * CLIENTE API - CONEXIÓN DIRECTA DESDE CONFIG.JS (SIN CONFIGURACIÓN EN INTERFAZ)
  *
- * Usa POST con Content-Type: text/plain;charset=utf-8 para evitar bloqueos CORS (OPTIONS preflight)
- * cuando la aplicación se aloja en GitHub Pages.
+ * Lee exclusivamente window.APP_CONFIG.APPS_SCRIPT_URL definido en js/config.js.
+ * Incluye respaldo temporal en navegador (borrador local) para sincronización en segundo plano.
  */
 (function (global) {
   'use strict';
 
   const STORAGE_KEYS = {
-    API_URL: 'inv_apps_script_url',
     RESPONSABLE: 'inv_responsable_nombre',
+    THEME_PREF: 'inv_theme_pref',
     LOCAL_DB: 'inv_local_demo_db_v1',
     DRAFT_PREFIX: 'inv_draft_'
   };
@@ -21,23 +21,10 @@
   ];
 
   function getApiUrl() {
-    const saved = localStorage.getItem(STORAGE_KEYS.API_URL);
-    if (saved !== null && saved.trim() !== '') {
-      return saved.trim();
-    }
     if (global.APP_CONFIG && global.APP_CONFIG.APPS_SCRIPT_URL) {
       return String(global.APP_CONFIG.APPS_SCRIPT_URL).trim();
     }
     return '';
-  }
-
-  function setApiUrl(url) {
-    const clean = String(url || '').trim();
-    if (clean) {
-      localStorage.setItem(STORAGE_KEYS.API_URL, clean);
-    } else {
-      localStorage.removeItem(STORAGE_KEYS.API_URL);
-    }
   }
 
   function isRemoteMode() {
@@ -45,21 +32,21 @@
   }
 
   function buildDrivePathPreview(nombreProyecto, fechaStr) {
-    const proy = (nombreProyecto || '[Proyecto]').trim();
+    const proy = (nombreProyecto || 'Proyecto').trim();
     if (!fechaStr || fechaStr.indexOf('-') < 0) {
-      return proy + ' / [Año] / [Mes]';
+      return proy + ' / Año / Mes';
     }
     const parts = fechaStr.split('-');
     const anio = parts[0];
     const mesIdx = parseInt(parts[1], 10) - 1;
-    const mesTexto = (mesIdx >= 0 && mesIdx < 12) ? MESES_NOMBRES[mesIdx] : '[Mes]';
+    const mesTexto = (mesIdx >= 0 && mesIdx < 12) ? MESES_NOMBRES[mesIdx] : 'Mes';
     return proy + ' / ' + anio + ' / ' + mesTexto;
   }
 
   async function postRemote(payload) {
     const url = getApiUrl();
     if (!url) {
-      throw new Error('No hay URL de Google Apps Script configurada.');
+      throw new Error('Falta configurar APPS_SCRIPT_URL en js/config.js.');
     }
 
     const response = await fetch(url, {
@@ -72,26 +59,22 @@
     });
 
     if (!response.ok) {
-      throw new Error('Error HTTP ' + response.status + ' al conectar con Apps Script.');
+      throw new Error('Error HTTP ' + response.status + ' al conectar con el servidor.');
     }
 
     const data = await response.json();
     if (!data || data.ok === false) {
-      throw new Error((data && data.error) ? data.error : 'Respuesta inválida del servidor Apps Script.');
+      throw new Error((data && data.error) ? data.error : 'Respuesta inválida del servidor.');
     }
     return data;
   }
 
-  // =========================================================
-  // BASE DE DATOS LOCAL (PARA PRUEBAS ANTES DE CONECTAR DRIVE)
-  // =========================================================
+  // Respaldo local si se ejecuta sin URL durante desarrollo offline
   function loadLocalDb() {
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.LOCAL_DB);
       if (raw) return JSON.parse(raw);
-    } catch (e) {
-      // ignore
-    }
+    } catch (e) { /* ignore */ }
     return { proyectos: [], inventarios: [], detalles: {}, fotos: {} };
   }
 
@@ -99,9 +82,7 @@
     localStorage.setItem(STORAGE_KEYS.LOCAL_DB, JSON.stringify(db));
   }
 
-  // =========================================================
-  // BORRADOR LOCAL AUTOMÁTICO (PROTECCIÓN CONTRA CAÍDA DE RED)
-  // =========================================================
+  // Borrador local instantáneo mientras sincroniza en segundo plano
   function saveLocalDraft(idInventario, items) {
     if (!idInventario) return;
     try {
@@ -109,9 +90,7 @@
         STORAGE_KEYS.DRAFT_PREFIX + idInventario,
         JSON.stringify({ updatedAt: new Date().toISOString(), items: items })
       );
-    } catch (e) {
-      // Si localStorage se llena, ignorar silenciosamente
-    }
+    } catch (e) { /* ignore */ }
   }
 
   function getLocalDraft(idInventario) {
@@ -129,19 +108,16 @@
     localStorage.removeItem(STORAGE_KEYS.DRAFT_PREFIX + idInventario);
   }
 
-  // =========================================================
-  // COMPRESIÓN DE FOTOS EN NAVEGADOR (PARA SUBIDA RÁPIDA A DRIVE)
-  // =========================================================
   function compressImageFile(file) {
     const maxWidth = (global.APP_CONFIG && global.APP_CONFIG.PHOTO_MAX_WIDTH) || 1600;
     const quality = (global.APP_CONFIG && global.APP_CONFIG.PHOTO_QUALITY) || 0.8;
 
     return new Promise(function (resolve, reject) {
       const reader = new FileReader();
-      reader.onerror = function () { reject(new Error('No se pudo leer la imagen seleccionada.')); };
+      reader.onerror = function () { reject(new Error('No se pudo leer la imagen.')); };
       reader.onload = function (ev) {
         const img = new Image();
-        img.onerror = function () { reject(new Error('Formato de imagen no válido.')); };
+        img.onerror = function () { reject(new Error('Formato de imagen no soportado.')); };
         img.onload = function () {
           let width = img.width;
           let height = img.height;
@@ -165,16 +141,6 @@
       };
       reader.readAsDataURL(file);
     });
-  }
-
-  // =========================================================
-  // MÉTODOS PÚBLICOS UNIFICADOS (REMOTO APPS SCRIPT / LOCAL)
-  // =========================================================
-  async function ping() {
-    if (isRemoteMode()) {
-      return postRemote({ action: 'ping' });
-    }
-    return { ok: true, local: true, message: 'Modo Prueba Local activo' };
   }
 
   async function getInitData() {
@@ -263,7 +229,6 @@
       carpetaFotosUrl: '',
       archivoTxtUrl: '',
       pdfUrl: '',
-      rutaSimulada: rutaSimulada,
       fechaCreacion: now,
       ultimaActualizacion: now
     };
@@ -277,7 +242,7 @@
       ok: true,
       local: true,
       idInventario: idInventario,
-      rutaDrive: rutaSimulada + ' (Simulado en Modo Local)'
+      rutaDrive: rutaSimulada
     };
   }
 
@@ -287,9 +252,7 @@
     }
     const db = loadLocalDb();
     const header = db.inventarios.find(function (inv) { return inv.idInventario === idInventario; });
-    if (!header) {
-      throw new Error('Inventario no encontrado en almacenamiento local.');
-    }
+    if (!header) throw new Error('Inventario no encontrado.');
     return {
       ok: true,
       local: true,
@@ -307,13 +270,12 @@
         responsable: payload.responsable,
         items: payload.items
       });
-      clearLocalDraft(payload.idInventario);
       return res;
     }
 
     const db = loadLocalDb();
     const header = db.inventarios.find(function (inv) { return inv.idInventario === payload.idInventario; });
-    if (!header) throw new Error('Inventario local no encontrado.');
+    if (!header) throw new Error('Inventario no encontrado.');
 
     let revisados = 0;
     let conDif = 0;
@@ -332,7 +294,6 @@
     if (payload.responsable) header.responsable = payload.responsable;
     header.ultimaActualizacion = new Date().toISOString().slice(0, 19).replace('T', ' ');
     saveLocalDb(db);
-    clearLocalDraft(payload.idInventario);
 
     return {
       ok: true,
@@ -360,7 +321,6 @@
       });
     }
 
-    // En modo prueba local solo guardamos la referencia sin llenar localStorage con imágenes grandes
     const db = loadLocalDb();
     const list = db.fotos[payload.idInventario] || [];
     const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '');
@@ -406,11 +366,12 @@
       header.estado = 'Finalizado';
       saveLocalDb(db);
     }
+    clearLocalDraft(payload.idInventario);
 
     return {
       ok: true,
       local: true,
-      pdfFileName: 'Inventario_' + (header ? header.nombreProyecto : '') + '_' + (header ? header.fechaInventario : '') + '.pdf',
+      pdfFileName: 'Inventario_' + (header ? header.nombreProyecto : '') + '.pdf',
       pdfUrl: '',
       estado: 'Finalizado'
     };
@@ -418,15 +379,12 @@
 
   global.Api = {
     STORAGE_KEYS: STORAGE_KEYS,
-    getApiUrl: getApiUrl,
-    setApiUrl: setApiUrl,
     isRemoteMode: isRemoteMode,
     buildDrivePathPreview: buildDrivePathPreview,
     saveLocalDraft: saveLocalDraft,
     getLocalDraft: getLocalDraft,
     clearLocalDraft: clearLocalDraft,
     compressImageFile: compressImageFile,
-    ping: ping,
     getInitData: getInitData,
     saveProyecto: saveProyecto,
     createInventario: createInventario,

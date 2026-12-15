@@ -2,398 +2,611 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
-  <title>Control de Inventarios de Obra</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+  <title>Inventarios</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/styles.css" />
 </head>
 <body>
-  <!-- BARRA SUPERIOR -->
-  <header class="topbar">
-    <div class="topbar-brand">
-      <h1>Control de Inventarios</h1>
-      <span id="connectionBadge" class="badge badge-warn" title="Estado de conexión con Google Sheets y Drive">Modo Local</span>
+  <!-- FONDO AMBIENTAL PARA EFECTO GLASSMORPHISM -->
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+  </div>
+
+  <!-- BARRA SUPERIOR MINIMALISTA -->
+  <header class="topbar glass-bar">
+    <div class="brand">
+      <div class="brand-logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+          <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
+          <line x1="12" y1="22.08" x2="12" y2="12"/>
+        </svg>
+      </div>
+      <span class="brand-title">Inventarios</span>
     </div>
 
-    <div class="topbar-controls">
-      <label class="inline-field" for="globalResponsable">
-        <span>Responsable:</span>
-        <input type="text" id="globalResponsable" placeholder="Tu nombre completo" />
-      </label>
-      <button type="button" id="btnOpenConfig" class="btn btn-secondary btn-sm">Configurar API</button>
+    <!-- NAVEGACIÓN DE ESCRITORIO (OCULTA EN MÓVIL Y TABLET) -->
+    <nav class="desktop-nav glass-pill" aria-label="Navegación principal">
+      <button type="button" class="nav-link active" data-view="viewHome">Inventarios</button>
+      <button type="button" class="nav-link" data-view="viewConteo" id="desktopNavConteo" disabled>
+        Conteo <span id="desktopActiveDot" class="live-dot hidden"></span>
+      </button>
+      <button type="button" class="nav-link" data-view="viewProyectos">Proyectos</button>
+    </nav>
+
+    <!-- ACCIONES DERECHA: PERFIL RESPONSABLE Y TEMA -->
+    <div class="topbar-actions">
+      <button type="button" id="btnUserChip" class="user-chip glass-pill" title="Cambiar responsable">
+        <span id="userAvatarInitials" class="avatar-circle">?</span>
+        <span id="userDisplayName" class="user-name-text">Responsable</span>
+      </button>
+
+      <button type="button" id="btnThemeToggle" class="icon-btn glass-pill" title="Cambiar tema claro / oscuro" aria-label="Cambiar tema">
+        <svg id="iconSun" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="5"/>
+          <line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/>
+          <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
+          <line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/>
+          <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+        </svg>
+        <svg id="iconMoon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+        </svg>
+      </button>
     </div>
   </header>
 
-  <!-- NAVEGACIÓN PRINCIPAL -->
-  <nav class="nav-tabs">
-    <button type="button" class="tab-btn active" data-view="viewHome">1. Inventarios</button>
-    <button type="button" class="tab-btn" data-view="viewProyectos">2. Proyectos</button>
-    <button type="button" class="tab-btn" data-view="viewConteo" id="tabConteoBtn" disabled>3. Conteo Activo</button>
-  </nav>
+  <!-- NOTIFICACIÓN FLOTANTE (TOAST) -->
+  <div id="toastBanner" class="toast-glass hidden" role="status"></div>
 
-  <!-- MENSAJES / ALERTAS -->
-  <div id="statusBanner" class="status-banner hidden"></div>
-
-  <main class="container">
+  <main class="app-shell">
     <!-- ==========================================
-         VISTA 1: FORMULARIO PRINCIPAL E HISTORIAL
+         VISTA 1: INVENTARIOS (EN CURSO E HISTORIAL)
          ========================================== -->
-    <section id="viewHome" class="view-section">
-      <div class="grid-two">
-        <!-- Nuevo Inventario -->
-        <div class="card">
-          <h2>Iniciar Nuevo Inventario</h2>
-          <p class="muted">Selecciona el proyecto, la fecha y carga el archivo TXT. Se creará un Google Sheet exclusivo en la carpeta del mes en Drive.</p>
-
-          <form id="formNuevoInventario">
-            <div class="form-group">
-              <div class="label-row">
-                <label for="selectProyecto">Proyecto *</label>
-                <button type="button" id="btnIrCrearProyecto" class="link-btn">+ Registrar nuevo proyecto</button>
-              </div>
-              <select id="selectProyecto" required>
-                <option value="">-- Selecciona un proyecto --</option>
-              </select>
-              <small id="proyectoEtapasHint" class="muted"></small>
-            </div>
-
-            <div class="form-group">
-              <label for="inputFechaInv">Fecha del inventario *</label>
-              <input type="date" id="inputFechaInv" required />
-              <small id="drivePathPreview" class="drive-preview"></small>
-            </div>
-
-            <div class="form-group">
-              <label for="inputTxtFile">Archivo TXT de inventario *</label>
-              <input type="file" id="inputTxtFile" accept=".txt,text/plain" required />
-            </div>
-
-            <!-- Resumen automático al leer el TXT -->
-            <div id="txtPreviewBox" class="preview-box hidden">
-              <strong>Resumen del archivo TXT leído:</strong>
-              <ul id="txtPreviewList"></ul>
-            </div>
-
-            <div class="form-actions">
-              <button type="submit" id="btnCrearInventario" class="btn btn-primary btn-block-mobile">
-                Cargar TXT en Drive e Iniciar Conteo
-              </button>
-            </div>
-          </form>
+    <section id="viewHome" class="view-page">
+      <div class="section-head">
+        <div>
+          <h1>Inventarios</h1>
+          <p class="subtitle">Selecciona un conteo en curso o inicia uno nuevo</p>
         </div>
-
-        <!-- Inventarios existentes (para abrir desde cualquier dispositivo) -->
-        <div class="card">
-          <div class="card-header-row">
-            <h2>Inventarios Registrados</h2>
-            <button type="button" id="btnRefreshData" class="btn btn-secondary btn-sm">Actualizar</button>
-          </div>
-          <p class="muted">Abre un inventario en proceso desde celular/tablet o revísalo desde computador.</p>
-
-          <div id="listaInventariosContainer" class="list-container">
-            <p class="muted">Cargando inventarios...</p>
-          </div>
+        <div class="head-actions">
+          <button type="button" id="btnRefreshHome" class="icon-btn glass-pill" title="Actualizar lista">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/>
+              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
+            </svg>
+          </button>
+          <button type="button" id="btnOpenNewInv" class="btn-accent">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+            </svg>
+            <span>Nuevo</span>
+          </button>
         </div>
+      </div>
+
+      <!-- Inventarios en curso -->
+      <div id="inProgressBlock" class="inv-group hidden">
+        <h2 class="group-label">En curso</h2>
+        <div id="inProgressList" class="cards-grid-home"></div>
+      </div>
+
+      <!-- Inventarios finalizados -->
+      <div id="completedBlock" class="inv-group hidden">
+        <h2 class="group-label">Finalizados</h2>
+        <div id="completedList" class="cards-grid-home"></div>
+      </div>
+
+      <!-- Estado vacío / cargando -->
+      <div id="homeEmptyState" class="empty-state glass-card">
+        <p id="homeEmptyText">Cargando inventarios...</p>
       </div>
     </section>
 
     <!-- ==========================================
-         VISTA 2: REGISTRO DE PROYECTOS Y ETAPAS
+         VISTA 2: CONTEO ACTIVO MINIMALISTA
          ========================================== -->
-    <section id="viewProyectos" class="view-section hidden">
-      <div class="grid-two">
-        <div class="card">
-          <h2 id="formProyectoTitle">Registrar Proyecto</h2>
-          <p class="muted">Registra el proyecto y sus etapas (E1, E2, E3...) para seleccionarlo fácilmente.</p>
-
-          <form id="formProyecto">
-            <input type="hidden" id="editProyectoId" value="" />
-
-            <div class="form-group">
-              <label for="inputNombreProyecto">Nombre del Proyecto *</label>
-              <input type="text" id="inputNombreProyecto" placeholder="Ej: EL CASTELL IBERIA RESERVADO" required />
+    <section id="viewConteo" class="view-page hidden">
+      <!-- Cabecera compacta del inventario -->
+      <div class="conteo-header glass-card">
+        <div class="conteo-top-row">
+          <div class="conteo-title-wrap">
+            <div class="conteo-title-line">
+              <h1 id="activeInvProject">Proyecto</h1>
+              <span id="syncStatusPill" class="sync-pill">Sincronizado</span>
             </div>
-
-            <div class="form-group">
-              <label>Etapas del Proyecto *</label>
-              <div class="etapas-builder">
-                <div id="etapasChipsContainer" class="chips-container"></div>
-                <div class="etapas-add-row">
-                  <input type="text" id="inputNuevaEtapa" placeholder="Ej: E1, E2..." maxlength="15" />
-                  <button type="button" id="btnAddEtapaManual" class="btn btn-secondary btn-sm">Agregar</button>
-                  <button type="button" id="btnAddSiguienteEtapa" class="btn btn-secondary btn-sm">+ Siguiente (E#)</button>
-                </div>
-              </div>
+            <div class="conteo-sub-line">
+              <span id="activeInvDate">--/--/----</span>
+              <span class="dot-sep">·</span>
+              <span id="activeProgressCompact">0 / 0</span>
+              <span id="activeQuickLinks" class="quick-links-inline"></span>
             </div>
-
-            <div class="form-group">
-              <label for="inputObsProyecto">Ubicación / Notas (opcional)</label>
-              <input type="text" id="inputObsProyecto" placeholder="Ciudad, dirección o notas de bodega" />
-            </div>
-
-            <div class="form-actions">
-              <button type="submit" id="btnGuardarProyecto" class="btn btn-primary">Guardar Proyecto</button>
-              <button type="button" id="btnCancelarEdicionProyecto" class="btn btn-secondary hidden">Cancelar edición</button>
-            </div>
-          </form>
-        </div>
-
-        <div class="card">
-          <h2>Proyectos Activos</h2>
-          <div id="listaProyectosContainer" class="list-container">
-            <p class="muted">No hay proyectos registrados todavía.</p>
           </div>
-        </div>
-      </div>
-    </section>
 
-    <!-- ==========================================
-         VISTA 3: CONTEO (MÓVIL/TABLET) Y REVISIÓN (PC)
-         ========================================== -->
-    <section id="viewConteo" class="view-section view-conteo-pad hidden">
-      <!-- Cabecera del inventario abierto -->
-      <div class="card inv-header-card">
-        <div class="inv-header-top">
-          <div>
-            <h2 id="activeInvTitulo">Proyecto</h2>
-            <p id="activeInvMeta" class="muted"></p>
-            <div id="activeInvLinks" class="inv-links"></div>
-          </div>
-          <div class="inv-actions-bar desktop-actions-only">
-            <button type="button" id="btnGuardarAvance" class="btn btn-secondary">Guardar Avance</button>
-            <button type="button" id="btnAbrirFotosGeneral" class="btn btn-secondary">Registro Fotográfico (<span id="fotosTotalBadge">0</span>)</button>
-            <button type="button" id="btnAbrirItemExtra" class="btn btn-secondary">+ Ítem Extra</button>
-            <button type="button" id="btnGenerarPdfDrive" class="btn btn-primary">Finalizar y Guardar PDF en Drive</button>
+          <div class="conteo-actions">
+            <button type="button" id="btnOpenGeneralPhotos" class="btn-glass btn-compact" title="Registro fotográfico general">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+                <circle cx="12" cy="13" r="4"/>
+              </svg>
+              <span id="generalPhotosCount">0</span>
+            </button>
+
+            <button type="button" id="btnOpenExtraItem" class="btn-glass btn-compact" title="Agregar ítem extra no listado">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+              </svg>
+              <span class="hide-xs">Extra</span>
+            </button>
+
+            <button type="button" id="btnFinishPdf" class="btn-accent btn-compact">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                <polyline points="14 2 14 8 20 8"/><polyline points="9 15 11 17 15 13"/>
+              </svg>
+              <span>PDF</span>
+            </button>
           </div>
         </div>
 
-        <!-- Barra de progreso -->
-        <div class="progress-wrapper">
-          <div class="progress-stats" id="progressStatsText">0 / 0 revisados</div>
-          <div class="progress-track">
-            <div id="progressBarFill" class="progress-fill" style="width: 0%"></div>
-          </div>
+        <div class="slim-progress">
+          <div id="slimProgressFill" class="slim-progress-fill" style="width: 0%"></div>
         </div>
       </div>
 
-      <!-- Filtros de búsqueda (colapsables en móvil para ganar espacio de conteo) -->
-      <div class="card filters-card">
-        <div class="filters-mobile-bar">
-          <strong>Filtros de búsqueda</strong>
-          <div class="filters-mobile-btns">
-            <button type="button" id="btnAbrirItemExtraMobile" class="btn btn-secondary btn-sm mobile-only-inline">+ Ítem Extra</button>
-            <button type="button" id="btnToggleFiltersMobile" class="btn btn-secondary btn-sm mobile-only-inline">Ocultar filtros</button>
-          </div>
+      <!-- CAMPO DE BÚSQUEDA ÚNICO CON BOTÓN DE FILTRO INTEGRADO -->
+      <div class="omni-search-wrapper">
+        <div class="omni-search glass-card">
+          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          </svg>
+
+          <input
+            type="search"
+            id="omniSearchInput"
+            placeholder="Buscar código o descripción..."
+            autocomplete="off"
+          />
+
+          <button type="button" id="btnClearSearchText" class="clear-search-btn hidden" aria-label="Borrar búsqueda">&times;</button>
+
+          <button type="button" id="btnToggleFilterMenu" class="filter-inside-btn" title="Filtrar por">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="4" y1="6" x2="20" y2="6"/><line x1="7" y1="12" x2="17" y2="12"/><line x1="10" y1="18" x2="14" y2="18"/>
+            </svg>
+            <span>Filtrar</span>
+            <span id="activeFilterCountBadge" class="filter-badge hidden">0</span>
+          </button>
         </div>
 
-        <div id="filtersBodyWrap" class="filters-grid">
-          <div class="form-group compact">
-            <label for="filterCodigo">Código</label>
-            <input type="search" id="filterCodigo" placeholder="Ej: 471001..." />
+        <!-- POPOVER DE CRISTAL PARA "FILTRAR POR" -->
+        <div id="filterPopover" class="filter-popover glass-modal-surface hidden">
+          <div class="popover-group">
+            <span class="popover-label">Buscar texto en</span>
+            <div class="pill-options" id="searchScopePills">
+              <button type="button" class="pill-opt active" data-scope="ALL">Todo</button>
+              <button type="button" class="pill-opt" data-scope="CODIGO">Código</button>
+              <button type="button" class="pill-opt" data-scope="DESCRIPCION">Descripción</button>
+            </div>
           </div>
 
-          <div class="form-group compact">
-            <label for="filterDescripcion">Descripción</label>
-            <input type="search" id="filterDescripcion" placeholder="Ej: TUBERIA, CEMENTO..." />
+          <div class="popover-group" id="popoverEtapasGroup">
+            <span class="popover-label">Etapa</span>
+            <div class="pill-options" id="filterEtapaPills"></div>
           </div>
 
-          <div class="form-group compact">
-            <label for="filterFamilia">Familia</label>
-            <select id="filterFamilia">
+          <div class="popover-group">
+            <span class="popover-label">Estado</span>
+            <div class="pill-options" id="filterEstadoPills">
+              <button type="button" class="pill-opt active" data-estado="">Todos</button>
+              <button type="button" class="pill-opt" data-estado="PENDIENTE">Pendientes</button>
+              <button type="button" class="pill-opt" data-estado="CONFORME">Conformes</button>
+              <button type="button" class="pill-opt" data-estado="DIFERENCIA">Con diferencia</button>
+              <button type="button" class="pill-opt" data-estado="NO_CONTABLE">No contables</button>
+              <button type="button" class="pill-opt" data-estado="SIN_REQ">Incompletos</button>
+            </div>
+          </div>
+
+          <div class="popover-group">
+            <label class="popover-label" for="filterFamiliaSelect">Familia</label>
+            <select id="filterFamiliaSelect" class="glass-input">
               <option value="">Todas las familias</option>
             </select>
           </div>
 
-          <div class="form-group compact">
-            <label for="filterEtapa">Etapa</label>
-            <select id="filterEtapa">
-              <option value="">Todas las etapas</option>
-            </select>
-          </div>
-
-          <div class="form-group compact">
-            <label for="filterEstado">Estado</label>
-            <select id="filterEstado">
-              <option value="">Todos</option>
-              <option value="PENDIENTE">Pendientes por contar</option>
-              <option value="CONFORME">Conformes (OK)</option>
-              <option value="DIFERENCIA">Con diferencia</option>
-              <option value="NO_CONTABLE">No contables</option>
-              <option value="SIN_REQ">Falta Obs. o Foto obligatoria</option>
-            </select>
+          <div class="popover-footer">
+            <span id="resultsCounterText" class="muted-xs">0 ítems</span>
+            <button type="button" id="btnResetAllFilters" class="text-btn">Limpiar filtros</button>
           </div>
         </div>
 
-        <div class="filters-footer">
-          <span id="filterCountLabel" class="muted">Mostrando 0 de 0 ítems</span>
-          <div class="filters-footer-actions">
-            <span id="draftSaveIndicator" class="muted"></span>
-            <button type="button" id="btnLimpiarFiltros" class="link-btn">Limpiar filtros</button>
-          </div>
-        </div>
+        <!-- PÍLDORAS ACTIVAS RESUMIDAS (SOLO APARECEN SI HAY FILTROS APLICADOS) -->
+        <div id="activeFilterChips" class="active-filter-chips hidden"></div>
       </div>
 
-      <!-- Listado híbrido: Tarjetas táctiles en Móvil/Tablet, Tabla en Escritorio -->
-      <div class="card table-card">
-        <div class="table-responsive">
-          <table class="inv-table">
-            <thead>
-              <tr>
-                <th class="col-etapa">Etapa</th>
-                <th class="col-codigo">Código</th>
-                <th class="col-desc">Descripción</th>
-                <th class="col-un">UN</th>
-                <th class="col-disp">Disponible</th>
-                <th class="col-check" title="Cantidad física igual a Disponible">Conforme</th>
-                <th class="col-nocont" title="Ítem no contable (requiere observación y foto)">No Contable</th>
-                <th class="col-cant">Cantidad</th>
-                <th class="col-obs">Observación</th>
-                <th class="col-foto">Foto</th>
-              </tr>
-            </thead>
-            <tbody id="invTableBody"></tbody>
-          </table>
+      <!-- LISTADO DE TARJETAS MINIMALISTAS (MÓVIL Y TABLET) -->
+      <div id="mobileCardsContainer" class="items-cards-list"></div>
+
+      <!-- TABLA MINIMALISTA GLASSMORPHISM (SOLO ESCRITORIO) -->
+      <div id="desktopTableWrap" class="desktop-table-wrap glass-card">
+        <table class="glass-table">
+          <thead>
+            <tr>
+              <th>Código</th>
+              <th>Descripción</th>
+              <th class="th-right">Cantidad</th>
+              <th>Estado</th>
+              <th class="th-center">OK</th>
+            </tr>
+          </thead>
+          <tbody id="desktopTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ==========================================
+         VISTA 3: PROYECTOS INTUITIVOS
+         ========================================== -->
+    <section id="viewProyectos" class="view-page hidden">
+      <div class="section-head">
+        <div>
+          <h1>Proyectos</h1>
+          <p class="subtitle">Toca un proyecto para editar sus etapas o crea uno nuevo</p>
         </div>
+        <button type="button" id="btnNewProjectModal" class="btn-accent">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+          </svg>
+          <span>Proyecto</span>
+        </button>
       </div>
 
-      <!-- BARRA INFERIOR FIJA EN MÓVIL / TABLET PARA ACCESO CON EL PULGAR -->
-      <div class="mobile-bottom-bar">
-        <button type="button" id="btnGuardarAvanceMobile" class="btn btn-secondary">Guardar</button>
-        <button type="button" id="btnAbrirFotosMobile" class="btn btn-secondary">Fotos (<span id="fotosTotalBadgeMobile">0</span>)</button>
-        <button type="button" id="btnGenerarPdfMobile" class="btn btn-primary">Finalizar PDF</button>
-      </div>
+      <div id="projectsGrid" class="cards-grid-home"></div>
     </section>
   </main>
 
   <!-- ==========================================
-       MODAL: REGISTRO FOTOGRÁFICO (CÁMARA Y GALERÍA)
+       DOCK FLOTANTE INFERIOR (CELULAR Y TABLET)
        ========================================== -->
-  <div id="modalFotos" class="modal-backdrop hidden">
-    <div class="modal-box modal-lg">
-      <div class="modal-header">
-        <h3>Registro Fotográfico (Drive)</h3>
-        <button type="button" class="close-btn" data-close="modalFotos">&times;</button>
+  <nav class="floating-dock glass-dock" aria-label="Navegación móvil">
+    <button type="button" class="dock-item active" data-view="viewHome">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <rect x="3" y="4" width="18" height="16" rx="2"/>
+        <line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="13" y2="13"/>
+      </svg>
+      <span>Inventarios</span>
+    </button>
+
+    <button type="button" class="dock-item" data-view="viewConteo" id="dockBtnConteo" disabled>
+      <div class="dock-icon-wrap">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M9 11l3 3L22 4"/>
+          <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+        </svg>
+        <span id="dockActiveDot" class="live-dot hidden"></span>
       </div>
-      <div class="modal-body">
-        <p id="fotoModalContextHint" class="muted">
-          Se guardará en la subcarpeta <strong>Registro Fotografico</strong> dentro de la carpeta del mes en Google Drive.
-        </p>
+      <span>Conteo</span>
+    </button>
 
-        <form id="formSubirFoto" class="photo-form">
-          <input type="hidden" id="fotoFilaIdx" value="" />
-          <div class="grid-three">
-            <div class="form-group compact">
-              <label for="fotoEtapa">Etapa</label>
-              <input type="text" id="fotoEtapa" placeholder="Ej: E1 o General" />
-            </div>
-            <div class="form-group compact">
-              <label for="fotoCodigoItem">Código Ítem</label>
-              <input type="text" id="fotoCodigoItem" placeholder="Vacío = Foto general" />
-            </div>
-            <div class="form-group compact">
-              <label for="fotoDescripcion">Descripción / Motivo</label>
-              <input type="text" id="fotoDescripcion" placeholder="Ej: Arrume no contable, material..." />
-            </div>
-          </div>
+    <button type="button" class="dock-item" data-view="viewProyectos">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <polygon points="12 2 2 7 12 12 22 7 12 2"/>
+        <polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>
+      </svg>
+      <span>Proyectos</span>
+    </button>
+  </nav>
 
-          <!-- Botones grandes optimizados para cámara en móvil/tablet -->
-          <div class="camera-picker-row">
-            <label class="btn btn-secondary camera-btn">
-              📸 Tomar Foto (Cámara)
-              <input type="file" id="inputFotoCamara" accept="image/*" capture="environment" class="sr-only-input" />
-            </label>
-            <label class="btn btn-secondary camera-btn">
-              🖼️ Elegir de Galería
-              <input type="file" id="inputFotoFiles" accept="image/*" multiple class="sr-only-input" />
-            </label>
-          </div>
-          <div id="selectedPhotosHint" class="selected-photos-hint muted">Ninguna imagen seleccionada todavía.</div>
+  <!-- ==========================================
+       SHEET / MODAL 1: FICHA DE CONTEO DEL ÍTEM
+       ========================================== -->
+  <div id="modalItemDetail" class="modal-overlay hidden">
+    <div class="sheet-card glass-modal-surface">
+      <div class="sheet-handle" aria-hidden="true"></div>
 
-          <div class="form-actions">
-            <button type="submit" id="btnSubirFotoSubmit" class="btn btn-primary btn-block-mobile" disabled>
-              Subir a Registro Fotográfico
-            </button>
-          </div>
-        </form>
+      <div class="sheet-top">
+        <span id="detailPositionText" class="muted-xs">Ítem 1 de 1</span>
+        <button type="button" class="icon-close" data-close="modalItemDetail" aria-label="Cerrar">&times;</button>
+      </div>
 
-        <hr />
-        <h4>Fotografías cargadas en este inventario</h4>
-        <div id="listaFotosInventario" class="photos-list">
-          <p class="muted">Aún no se han cargado fotografías.</p>
+      <div class="detail-hero">
+        <div class="detail-meta-pills">
+          <span id="detailCodigoPill" class="mono-pill">00000</span>
+          <span id="detailEtapaPill" class="stage-pill">E1</span>
+          <span id="detailDispPill" class="disp-pill">Disponible: 0 UN</span>
         </div>
+        <h2 id="detailDescripcion" class="detail-title">Descripción del ítem</h2>
+        <p id="detailFamilia" class="detail-sub">Familia</p>
+      </div>
+
+      <!-- Selector de estado táctil -->
+      <div class="mode-selector">
+        <button type="button" id="btnModeConforme" class="mode-btn">
+          <span class="mode-check">✔</span>
+          <span>Conforme</span>
+        </button>
+        <button type="button" id="btnModeContar" class="mode-btn">
+          <span class="mode-check">✎</span>
+          <span>Otra cantidad</span>
+        </button>
+        <button type="button" id="btnModeNoContable" class="mode-btn">
+          <span class="mode-check">🚫</span>
+          <span>No contable</span>
+        </button>
+      </div>
+
+      <!-- Campo Cantidad -->
+      <div id="detailCantidadBlock" class="field-block">
+        <div class="field-label-row">
+          <label for="detailInputCantidad">Cantidad física encontrada</label>
+          <span id="detailDiffBadge" class="diff-chip"></span>
+        </div>
+        <input
+          type="number"
+          step="any"
+          min="0"
+          inputmode="decimal"
+          id="detailInputCantidad"
+          class="glass-input input-lg"
+          placeholder="Escribe la cantidad..."
+        />
+      </div>
+
+      <!-- Campo Observación -->
+      <div class="field-block">
+        <div class="field-label-row">
+          <label for="detailInputObs">Observación</label>
+          <span id="detailObsReqTag" class="req-tag hidden">Obligatoria</span>
+        </div>
+        <input
+          type="text"
+          id="detailInputObs"
+          class="glass-input"
+          placeholder="Comentario u observación..."
+        />
+      </div>
+
+      <!-- Evidencia fotográfica integrada en la ficha -->
+      <div class="field-block">
+        <div class="field-label-row">
+          <span>Evidencia fotográfica</span>
+          <span id="detailFotoReqTag" class="req-tag hidden">Foto obligatoria</span>
+        </div>
+
+        <div class="photo-quick-actions">
+          <label class="btn-glass photo-pick-btn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+              <circle cx="12" cy="13" r="4"/>
+            </svg>
+            <span id="lblItemCamBtn">Cámara</span>
+            <input type="file" id="inputItemCam" accept="image/*" capture="environment" class="sr-only" />
+          </label>
+
+          <label class="btn-glass photo-pick-btn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+              <circle cx="8.5" cy="8.5" r="1.5"/>
+              <polyline points="21 15 16 10 5 21"/>
+            </svg>
+            <span>Galería</span>
+            <input type="file" id="inputItemGallery" accept="image/*" multiple class="sr-only" />
+          </label>
+        </div>
+
+        <div id="detailItemPhotosList" class="item-photos-chips"></div>
+      </div>
+
+      <!-- Navegación continua Anterior / Listo / Siguiente -->
+      <div class="sheet-nav-footer">
+        <button type="button" id="btnPrevItem" class="btn-glass">← Anterior</button>
+        <button type="button" id="btnDoneItem" class="btn-glass">Listo</button>
+        <button type="button" id="btnNextItem" class="btn-accent">Siguiente →</button>
       </div>
     </div>
   </div>
 
   <!-- ==========================================
-       MODAL: AGREGAR ÍTEM EXTRA (NO LISTADO EN TXT)
+       MODAL 2: NUEVO INVENTARIO (ASISTENTE LIMPIO)
        ========================================== -->
-  <div id="modalItemExtra" class="modal-backdrop hidden">
-    <div class="modal-box">
-      <div class="modal-header">
-        <h3>Agregar Ítem Extra / Sobrante</h3>
-        <button type="button" class="close-btn" data-close="modalItemExtra">&times;</button>
+  <div id="modalNuevoInventario" class="modal-overlay hidden">
+    <div class="sheet-card glass-modal-surface">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-top">
+        <h3>Nuevo Inventario</h3>
+        <button type="button" class="icon-close" data-close="modalNuevoInventario">&times;</button>
       </div>
-      <div class="modal-body">
-        <form id="formItemExtra">
-          <div class="grid-two">
-            <div class="form-group compact">
-              <label for="extraEtapa">Etapa *</label>
-              <input type="text" id="extraEtapa" value="E1" required />
-            </div>
-            <div class="form-group compact">
-              <label for="extraCodigo">Código (o SOBRANTE)</label>
-              <input type="text" id="extraCodigo" placeholder="Ej: EXTRA-01" />
-            </div>
+
+      <form id="formNuevoInventario">
+        <div class="field-block">
+          <div class="field-label-row">
+            <label for="selectProyecto">Proyecto</label>
+            <button type="button" id="btnQuickCreateProject" class="text-btn">+ Crear proyecto</button>
           </div>
-          <div class="form-group compact">
-            <label for="extraDescripcion">Descripción *</label>
-            <input type="text" id="extraDescripcion" required placeholder="Nombre del material encontrado" />
-          </div>
-          <div class="grid-two">
-            <div class="form-group compact">
-              <label for="extraUn">Unidad (UN) *</label>
-              <input type="text" id="extraUn" value="UN" required />
-            </div>
-            <div class="form-group compact">
-              <label for="extraCantidad">Cantidad Física *</label>
-              <input type="number" step="any" min="0" inputmode="decimal" id="extraCantidad" required />
-            </div>
-          </div>
-          <div class="form-group compact">
-            <label for="extraObservacion">Observación *</label>
-            <input type="text" id="extraObservacion" required placeholder="Ej: Encontrado en bodega sin registro en TXT" />
-          </div>
-          <div class="form-actions">
-            <button type="submit" class="btn btn-primary btn-block-mobile">Agregar al Inventario</button>
-          </div>
-        </form>
-      </div>
+          <select id="selectProyecto" class="glass-input" required>
+            <option value="">Selecciona un proyecto...</option>
+          </select>
+        </div>
+
+        <div class="field-block">
+          <label for="inputFechaInv">Fecha</label>
+          <input type="date" id="inputFechaInv" class="glass-input" required />
+          <span id="driveFolderHint" class="muted-xs"></span>
+        </div>
+
+        <div class="field-block">
+          <label>Archivo TXT de inventario</label>
+          <label class="file-dropzone glass-input" for="inputTxtFile">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
+            </svg>
+            <span id="txtDropzoneText">Toca para seleccionar el archivo .txt</span>
+            <input type="file" id="inputTxtFile" accept=".txt,text/plain" class="sr-only" required />
+          </label>
+
+          <div id="txtParsedPills" class="parsed-pills hidden"></div>
+        </div>
+
+        <button type="submit" id="btnSubmitNuevoInv" class="btn-accent btn-full">
+          Iniciar Inventario
+        </button>
+      </form>
     </div>
   </div>
 
   <!-- ==========================================
-       MODAL: CONFIGURAR CONEXIÓN APPS SCRIPT
+       MODAL 3: CREAR / EDITAR PROYECTO Y ETAPAS
        ========================================== -->
-  <div id="modalConfig" class="modal-backdrop hidden">
-    <div class="modal-box">
-      <div class="modal-header">
-        <h3>Configuración de Google Apps Script</h3>
-        <button type="button" class="close-btn" data-close="modalConfig">&times;</button>
+  <div id="modalProyecto" class="modal-overlay hidden">
+    <div class="sheet-card glass-modal-surface">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-top">
+        <h3 id="modalProyectoTitle">Nuevo Proyecto</h3>
+        <button type="button" class="icon-close" data-close="modalProyecto">&times;</button>
       </div>
-      <div class="modal-body">
-        <p class="muted">
-          Pega la URL de tu <strong>Aplicación Web de Google Apps Script</strong> para guardar todo en Google Sheets y Google Drive.
-          Si la dejas vacía, funcionará en <strong>Modo Prueba Local</strong>.
-        </p>
-        <div class="form-group">
-          <label for="inputApiUrl">URL del Web App (termina en <code>/exec</code>)</label>
-          <input type="url" id="inputApiUrl" placeholder="https://script.google.com/macros/s/.../exec" />
+
+      <form id="formProyecto">
+        <input type="hidden" id="editProyectoId" value="" />
+
+        <div class="field-block">
+          <label for="inputNombreProyecto">Nombre del proyecto</label>
+          <input type="text" id="inputNombreProyecto" class="glass-input" placeholder="Ej: EL CASTELL IBERIA RESERVADO" required />
         </div>
-        <div class="form-actions">
-          <button type="button" id="btnGuardarConfig" class="btn btn-primary">Guardar y Probar Conexión</button>
-          <button type="button" id="btnUsarModoLocal" class="btn btn-secondary">Usar Modo Prueba Local</button>
+
+        <div class="field-block">
+          <div class="field-label-row">
+            <label>Etapas</label>
+            <button type="button" id="btnAddNextStage" class="text-btn">+ Agregar E#</button>
+          </div>
+          <div id="etapasChipsBox" class="chips-wrap"></div>
+          <div class="inline-stage-input">
+            <input type="text" id="inputCustomStage" class="glass-input" placeholder="Otra etapa (ej. E4)" maxlength="12" />
+            <button type="button" id="btnAddCustomStage" class="btn-glass">Añadir</button>
+          </div>
         </div>
+
+        <div class="field-block">
+          <label for="inputObsProyecto">Notas o ubicación (opcional)</label>
+          <input type="text" id="inputObsProyecto" class="glass-input" placeholder="Ciudad o referencia" />
+        </div>
+
+        <button type="submit" id="btnSaveProyecto" class="btn-accent btn-full">Guardar Proyecto</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==========================================
+       MODAL 4: REGISTRO FOTOGRÁFICO GENERAL
+       ========================================== -->
+  <div id="modalFotosGeneral" class="modal-overlay hidden">
+    <div class="sheet-card glass-modal-surface">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-top">
+        <h3>Registro Fotográfico</h3>
+        <button type="button" class="icon-close" data-close="modalFotosGeneral">&times;</button>
       </div>
+
+      <div class="field-block">
+        <input type="text" id="genFotoDesc" class="glass-input" placeholder="Descripción opcional (ej. Vista general bodega E1)" />
+      </div>
+
+      <div class="photo-quick-actions">
+        <label class="btn-accent photo-pick-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+            <circle cx="12" cy="13" r="4"/>
+          </svg>
+          <span id="lblGenCamBtn">Tomar foto</span>
+          <input type="file" id="inputGenCam" accept="image/*" capture="environment" class="sr-only" />
+        </label>
+
+        <label class="btn-glass photo-pick-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+            <circle cx="8.5" cy="8.5" r="1.5"/>
+            <polyline points="21 15 16 10 5 21"/>
+          </svg>
+          <span>Subir de galería</span>
+          <input type="file" id="inputGenGallery" accept="image/*" multiple class="sr-only" />
+        </label>
+      </div>
+
+      <div id="generalPhotosGallery" class="photos-history-list"></div>
+    </div>
+  </div>
+
+  <!-- ==========================================
+       MODAL 5: ÍTEM EXTRA / SOBRANTE
+       ========================================== -->
+  <div id="modalItemExtra" class="modal-overlay hidden">
+    <div class="sheet-card glass-modal-surface">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-top">
+        <h3>Agregar Ítem Extra</h3>
+        <button type="button" class="icon-close" data-close="modalItemExtra">&times;</button>
+      </div>
+
+      <form id="formItemExtra">
+        <div class="two-cols">
+          <div class="field-block">
+            <label for="extraEtapa">Etapa</label>
+            <input type="text" id="extraEtapa" class="glass-input" value="E1" required />
+          </div>
+          <div class="field-block">
+            <label for="extraCodigo">Código</label>
+            <input type="text" id="extraCodigo" class="glass-input" placeholder="EXTRA-01" />
+          </div>
+        </div>
+
+        <div class="field-block">
+          <label for="extraDescripcion">Descripción</label>
+          <input type="text" id="extraDescripcion" class="glass-input" placeholder="Material encontrado en físico" required />
+        </div>
+
+        <div class="two-cols">
+          <div class="field-block">
+            <label for="extraUn">Unidad</label>
+            <input type="text" id="extraUn" class="glass-input" value="UN" required />
+          </div>
+          <div class="field-block">
+            <label for="extraCantidad">Cantidad</label>
+            <input type="number" step="any" min="0" inputmode="decimal" id="extraCantidad" class="glass-input" required />
+          </div>
+        </div>
+
+        <div class="field-block">
+          <label for="extraObservacion">Observación</label>
+          <input type="text" id="extraObservacion" class="glass-input" placeholder="Sobrante físico no listado" required />
+        </div>
+
+        <button type="submit" class="btn-accent btn-full">Agregar Ítem</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==========================================
+       MODAL 6: NOMBRE DEL RESPONSABLE
+       ========================================== -->
+  <div id="modalResponsable" class="modal-overlay hidden">
+    <div class="sheet-card sheet-sm glass-modal-surface">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-top">
+        <h3>Responsable</h3>
+        <button type="button" class="icon-close" data-close="modalResponsable">&times;</button>
+      </div>
+      <form id="formResponsable">
+        <div class="field-block">
+          <label for="inputResponsableModal">¿Quién realiza o revisa el inventario?</label>
+          <input type="text" id="inputResponsableModal" class="glass-input" placeholder="Tu nombre y apellido" required />
+        </div>
+        <button type="submit" class="btn-accent btn-full">Continuar</button>
+      </form>
     </div>
   </div>
 

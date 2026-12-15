@@ -1647,6 +1647,111 @@ html, body {
   color: var(--ok-text);
 }
 
+/* Pantalla de bloqueo por PIN */
+.pin-gate-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  background: var(--bg-base);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.pin-card {
+  width: 100%;
+  max-width: 360px;
+  border-radius: 24px;
+  padding: 28px 24px;
+  text-align: center;
+}
+
+.pin-brand-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto 14px;
+}
+
+.pin-brand-icon svg {
+  width: 24px;
+  height: 24px;
+}
+
+.pin-card h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.pin-form {
+  margin-top: 18px;
+}
+
+.pin-input {
+  text-align: center;
+  font-size: 24px;
+  letter-spacing: 0.35em;
+  font-weight: 700;
+  height: 52px;
+}
+
+.pin-error {
+  display: block;
+  margin-top: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--danger-text);
+}
+
+.session-info-box {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--glass-input);
+  border: 1px solid var(--glass-border);
+  margin-bottom: 12px;
+}
+
+/* Cámara WebRTC integrada sin guardar en galería */
+.camera-sheet {
+  max-width: 480px;
+}
+
+.camera-viewport {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  background: #0b0f16;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid var(--glass-border);
+  margin-bottom: 8px;
+}
+
+.camera-viewport video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.camera-controls {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.shutter-btn {
+  height: 44px;
+  font-size: 15px;
+}
+
 /* Toast Glass Flotante */
 .toast-glass {
   position: fixed;

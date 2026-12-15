@@ -1,9 +1,5 @@
 /**
- * APP CONTROLLER - INTERFAZ MINIMALISTA GLASSMORPHISM (SLATE BLUE-GRAY)
- * - Identificación automática del proyecto al subir el TXT (sin importar cuántas etapas vengan).
- * - Bloqueo en modo "Solo visualización" cuando un inventario está Finalizado.
- * - Check y selector de Fecha de Vencimiento por ítem con alerta de producto vencido.
- * - Sin enlaces externos a Drive/Sheet/PDF (solo botón Generar PDF con validaciones).
+ * APP CONTROLLER EMPRESARIAL - PWA OFFLINE + PIN + CÁMARA EN RAM + CONTEO SIMULTÁNEO
  */
 (function () {
   'use strict';
@@ -19,7 +15,7 @@
     activeItems: [],
     activeFotos: [],
     detailFilaIdx: null,
-    detailMode: 'CONTAR', // 'CONFORME' | 'CONTAR' | 'NO_CONTABLE'
+    detailMode: 'CONTAR',
 
     filters: {
       query: '',
@@ -29,12 +25,20 @@
       familia: ''
     },
 
-    editVersion: 0,
-    syncedVersion: 0,
+    // Conteo simultáneo multiusuario (deltas por ítem)
+    dirtyMap: {}, // { [filaIdx]: { item, rev } }
+    localRevCounter: 0,
     isSyncing: false,
     syncTimer: null,
+    livePollInterval: null,
 
-    pendingResponsableCallback: null
+    // PWA Install Prompt
+    deferredInstallPrompt: null,
+
+    // Cámara WebRTC directa a Drive (sin guardar en galería del dispositivo)
+    cameraStream: null,
+    cameraFacing: 'environment',
+    cameraTargetContext: null // 'ITEM' | 'GENERAL'
   };
 
   const els = {};
@@ -45,13 +49,68 @@
     initTheme();
     cacheDom();
     bindEvents();
+    registerPwaServiceWorker();
     initDefaultDate();
-    renderUserChip();
-    await refreshInitialData();
+
+    Api.setOnAuthRevoked(function (msg) {
+      showPinGate(msg || 'Tu sesión expiró. Ingresa tu PIN nuevamente.');
+    });
+
+    const session = Api.getSession();
+    if (!session) {
+      showPinGate('');
+    } else {
+      hidePinGate();
+      renderUserChip();
+      await refreshInitialData();
+      Api.flushPhotoOutbox();
+    }
   }
 
   // =========================================================
-  // SISTEMA DE TEMA CLARO / OSCURO (SISTEMA + MANUAL)
+  // PWA: SERVICE WORKER E INSTALACIÓN NATIVA
+  // =========================================================
+  function registerPwaServiceWorker() {
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+      navigator.serviceWorker.register('./sw.js').catch(function () { /* ignore */ });
+    }
+
+    window.addEventListener('beforeinstallprompt', function (e) {
+      e.preventDefault();
+      state.deferredInstallPrompt = e;
+      if (els.btnInstallPwa) els.btnInstallPwa.classList.remove('hidden');
+    });
+
+    window.addEventListener('appinstalled', function () {
+      state.deferredInstallPrompt = null;
+      if (els.btnInstallPwa) els.btnInstallPwa.classList.add('hidden');
+      showToast('Aplicación instalada en tu dispositivo', 'success');
+    });
+
+    window.addEventListener('online', async function () {
+      showToast('Conexión restablecida. Sincronizando...', 'success');
+      await Api.flushPhotoOutbox();
+      await runDeltaSync(false);
+    });
+
+    window.addEventListener('offline', function () {
+      if (state.activeInventario && !isReadOnly()) {
+        setSyncPillState('Modo Offline', 'syncing');
+      }
+      showToast('Sin señal: puedes seguir contando en modo offline.', '');
+    });
+  }
+
+  async function handleInstallPwaClick() {
+    if (!state.deferredInstallPrompt) return;
+    state.deferredInstallPrompt.prompt();
+    await state.deferredInstallPrompt.userChoice;
+    state.deferredInstallPrompt = null;
+    els.btnInstallPwa.classList.add('hidden');
+  }
+
+  // =========================================================
+  // TEMA CLARO / OSCURO
   // =========================================================
   function initTheme() {
     const saved = localStorage.getItem(Api.STORAGE_KEYS.THEME_PREF);
@@ -91,21 +150,39 @@
   // REFERENCIAS DOM Y EVENTOS
   // =========================================================
   function cacheDom() {
+    els.btnInstallPwa = document.getElementById('btnInstallPwa');
     els.btnThemeToggle = document.getElementById('btnThemeToggle');
-    els.iconSun = document.getElementById('iconSun');
-    els.iconMoon = document.getElementById('iconMoon');
     els.btnUserChip = document.getElementById('btnUserChip');
     els.userAvatarInitials = document.getElementById('userAvatarInitials');
     els.userDisplayName = document.getElementById('userDisplayName');
     els.toastBanner = document.getElementById('toastBanner');
 
+    // PIN Gate & Sesión
+    els.pinLockScreen = document.getElementById('pinLockScreen');
+    els.formPinLogin = document.getElementById('formPinLogin');
+    els.inputPinAccess = document.getElementById('inputPinAccess');
+    els.pinErrorMsg = document.getElementById('pinErrorMsg');
+    els.btnSubmitPin = document.getElementById('btnSubmitPin');
+    els.modalSesionUsuario = document.getElementById('modalSesionUsuario');
+    els.sessionUserName = document.getElementById('sessionUserName');
+    els.sessionUserRole = document.getElementById('sessionUserRole');
+    els.btnLogoutPin = document.getElementById('btnLogoutPin');
+
+    // Cámara WebRTC directa
+    els.modalLiveCamera = document.getElementById('modalLiveCamera');
+    els.btnCloseLiveCamera = document.getElementById('btnCloseLiveCamera');
+    els.liveCameraVideo = document.getElementById('liveCameraVideo');
+    els.btnSwitchCameraFacing = document.getElementById('btnSwitchCameraFacing');
+    els.btnShutterCapture = document.getElementById('btnShutterCapture');
+
+    // Navegación
     els.allNavButtons = document.querySelectorAll('[data-view]');
     els.desktopNavConteo = document.getElementById('desktopNavConteo');
     els.dockBtnConteo = document.getElementById('dockBtnConteo');
     els.desktopActiveDot = document.getElementById('desktopActiveDot');
     els.dockActiveDot = document.getElementById('dockActiveDot');
 
-    // Vista Home
+    // Home
     els.btnRefreshHome = document.getElementById('btnRefreshHome');
     els.btnOpenNewInv = document.getElementById('btnOpenNewInv');
     els.inProgressBlock = document.getElementById('inProgressBlock');
@@ -115,11 +192,11 @@
     els.homeEmptyState = document.getElementById('homeEmptyState');
     els.homeEmptyText = document.getElementById('homeEmptyText');
 
-    // Vista Proyectos
+    // Proyectos
     els.btnNewProjectModal = document.getElementById('btnNewProjectModal');
     els.projectsGrid = document.getElementById('projectsGrid');
 
-    // Vista Conteo
+    // Conteo
     els.activeInvProject = document.getElementById('activeInvProject');
     els.syncStatusPill = document.getElementById('syncStatusPill');
     els.activeInvDate = document.getElementById('activeInvDate');
@@ -130,7 +207,7 @@
     els.btnOpenExtraItem = document.getElementById('btnOpenExtraItem');
     els.btnFinishPdf = document.getElementById('btnFinishPdf');
 
-    // Buscador único y popover de filtros
+    // Buscador único y filtros
     els.omniSearchInput = document.getElementById('omniSearchInput');
     els.btnClearSearchText = document.getElementById('btnClearSearchText');
     els.btnToggleFilterMenu = document.getElementById('btnToggleFilterMenu');
@@ -145,11 +222,11 @@
     els.btnResetAllFilters = document.getElementById('btnResetAllFilters');
     els.activeFilterChips = document.getElementById('activeFilterChips');
 
-    // Contenedores de ítems
+    // Listas
     els.mobileCardsContainer = document.getElementById('mobileCardsContainer');
     els.desktopTableBody = document.getElementById('desktopTableBody');
 
-    // Modal Ficha Detalle de Ítem
+    // Ficha Detalle
     els.modalItemDetail = document.getElementById('modalItemDetail');
     els.detailPositionText = document.getElementById('detailPositionText');
     els.detailCodigoPill = document.getElementById('detailCodigoPill');
@@ -172,15 +249,16 @@
     els.detailExpiredBadge = document.getElementById('detailExpiredBadge');
     els.detailFotoReqTag = document.getElementById('detailFotoReqTag');
     els.detailPhotoActionsWrap = document.getElementById('detailPhotoActionsWrap');
+    els.btnOpenItemDirectCam = document.getElementById('btnOpenItemDirectCam');
     els.lblItemCamBtn = document.getElementById('lblItemCamBtn');
-    els.inputItemCam = document.getElementById('inputItemCam');
+    els.inputItemCamFallback = document.getElementById('inputItemCamFallback');
     els.inputItemGallery = document.getElementById('inputItemGallery');
     els.detailItemPhotosList = document.getElementById('detailItemPhotosList');
     els.btnPrevItem = document.getElementById('btnPrevItem');
     els.btnDoneItem = document.getElementById('btnDoneItem');
     els.btnNextItem = document.getElementById('btnNextItem');
 
-    // Modal Nuevo Inventario
+    // Nuevo Inventario
     els.modalNuevoInventario = document.getElementById('modalNuevoInventario');
     els.formNuevoInventario = document.getElementById('formNuevoInventario');
     els.selectProyecto = document.getElementById('selectProyecto');
@@ -192,7 +270,7 @@
     els.txtParsedPills = document.getElementById('txtParsedPills');
     els.btnSubmitNuevoInv = document.getElementById('btnSubmitNuevoInv');
 
-    // Modal Proyecto
+    // Proyecto
     els.modalProyecto = document.getElementById('modalProyecto');
     els.modalProyectoTitle = document.getElementById('modalProyectoTitle');
     els.formProyecto = document.getElementById('formProyecto');
@@ -205,16 +283,17 @@
     els.inputObsProyecto = document.getElementById('inputObsProyecto');
     els.btnSaveProyecto = document.getElementById('btnSaveProyecto');
 
-    // Modal Fotos General
+    // Fotos General
     els.modalFotosGeneral = document.getElementById('modalFotosGeneral');
     els.genFotoUploadBlock = document.getElementById('genFotoUploadBlock');
     els.genFotoDesc = document.getElementById('genFotoDesc');
+    els.btnOpenGenDirectCam = document.getElementById('btnOpenGenDirectCam');
     els.lblGenCamBtn = document.getElementById('lblGenCamBtn');
-    els.inputGenCam = document.getElementById('inputGenCam');
+    els.inputGenCamFallback = document.getElementById('inputGenCamFallback');
     els.inputGenGallery = document.getElementById('inputGenGallery');
     els.generalPhotosGallery = document.getElementById('generalPhotosGallery');
 
-    // Modal Ítem Extra
+    // Ítem Extra
     els.modalItemExtra = document.getElementById('modalItemExtra');
     els.formItemExtra = document.getElementById('formItemExtra');
     els.extraEtapa = document.getElementById('extraEtapa');
@@ -223,22 +302,30 @@
     els.extraUn = document.getElementById('extraUn');
     els.extraCantidad = document.getElementById('extraCantidad');
     els.extraObservacion = document.getElementById('extraObservacion');
-
-    // Modal Responsable
-    els.modalResponsable = document.getElementById('modalResponsable');
-    els.formResponsable = document.getElementById('formResponsable');
-    els.inputResponsableModal = document.getElementById('inputResponsableModal');
   }
 
   function bindEvents() {
     applyTheme(document.documentElement.getAttribute('data-theme') || 'light');
     els.btnThemeToggle.addEventListener('click', toggleThemeManual);
+    els.btnInstallPwa.addEventListener('click', handleInstallPwaClick);
 
-    els.btnUserChip.addEventListener('click', function () {
-      openResponsableModal(null);
+    // PIN Login & Sesión
+    els.formPinLogin.addEventListener('submit', handlePinLoginSubmit);
+    els.btnUserChip.addEventListener('click', openSessionModal);
+    els.btnLogoutPin.addEventListener('click', handleLogoutClick);
+
+    // Cámara WebRTC directa
+    els.btnOpenItemDirectCam.addEventListener('click', function () {
+      startDirectCamera('ITEM');
     });
-    els.formResponsable.addEventListener('submit', handleResponsableSubmit);
+    els.btnOpenGenDirectCam.addEventListener('click', function () {
+      startDirectCamera('GENERAL');
+    });
+    els.btnCloseLiveCamera.addEventListener('click', stopDirectCameraAndClose);
+    els.btnSwitchCameraFacing.addEventListener('click', switchCameraFacing);
+    els.btnShutterCapture.addEventListener('click', captureFrameFromDirectCamera);
 
+    // Navegación
     els.allNavButtons.forEach(function (btn) {
       btn.addEventListener('click', function () {
         if (btn.disabled) return;
@@ -248,7 +335,10 @@
 
     // Home y Nuevo Inventario
     els.btnRefreshHome.addEventListener('click', refreshInitialData);
-    els.btnOpenNewInv.addEventListener('click', openNewInventoryModal);
+    els.btnOpenNewInv.addEventListener('click', function () {
+      els.autoMatchedProjectHint.classList.add('hidden');
+      openModal('modalNuevoInventario');
+    });
     els.selectProyecto.addEventListener('change', function () {
       els.autoMatchedProjectHint.classList.add('hidden');
     });
@@ -307,7 +397,6 @@
       updateFilterUiState();
       renderItemsView();
     });
-
     els.filterEtapaPills.addEventListener('click', function (e) {
       const btn = e.target.closest('[data-etapa]');
       if (!btn) return;
@@ -315,7 +404,6 @@
       updateFilterUiState();
       renderItemsView();
     });
-
     els.filterEstadoPills.addEventListener('click', function (e) {
       const btn = e.target.closest('[data-estado]');
       if (!btn) return;
@@ -323,13 +411,11 @@
       updateFilterUiState();
       renderItemsView();
     });
-
     els.filterFamiliaSelect.addEventListener('change', function () {
       state.filters.familia = els.filterFamiliaSelect.value;
       updateFilterUiState();
       renderItemsView();
     });
-
     els.btnResetAllFilters.addEventListener('click', function () {
       resetFilters();
       renderItemsView();
@@ -349,9 +435,9 @@
     els.detailInputVencimiento.addEventListener('change', handleDetailVencDateChange);
     els.detailInputVencimiento.addEventListener('input', handleDetailVencDateChange);
 
-    els.inputItemCam.addEventListener('change', function () {
-      uploadPhotosForCurrentItem(els.inputItemCam.files);
-      els.inputItemCam.value = '';
+    els.inputItemCamFallback.addEventListener('change', function () {
+      uploadPhotosForCurrentItem(els.inputItemCamFallback.files);
+      els.inputItemCamFallback.value = '';
     });
     els.inputItemGallery.addEventListener('change', function () {
       uploadPhotosForCurrentItem(els.inputItemGallery.files);
@@ -364,15 +450,15 @@
       flushSyncNow();
     });
 
-    // Acciones superiores en Conteo
+    // Fotos generales, Ítem extra y PDF
     els.btnOpenGeneralPhotos.addEventListener('click', function () {
       els.genFotoUploadBlock.classList.toggle('hidden', isReadOnly());
       renderGeneralPhotosList();
       openModal('modalFotosGeneral');
     });
-    els.inputGenCam.addEventListener('change', function () {
-      uploadGeneralPhotos(els.inputGenCam.files);
-      els.inputGenCam.value = '';
+    els.inputGenCamFallback.addEventListener('change', function () {
+      uploadGeneralPhotos(els.inputGenCamFallback.files);
+      els.inputGenCamFallback.value = '';
     });
     els.inputGenGallery.addEventListener('change', function () {
       uploadGeneralPhotos(els.inputGenGallery.files);
@@ -394,15 +480,187 @@
     document.querySelectorAll('.modal-overlay').forEach(function (overlay) {
       overlay.addEventListener('click', function (e) {
         if (e.target === overlay) {
-          overlay.classList.add('hidden');
-          if (overlay.id === 'modalItemDetail') flushSyncNow();
+          if (overlay.id === 'modalLiveCamera') {
+            stopDirectCameraAndClose();
+          } else {
+            overlay.classList.add('hidden');
+            if (overlay.id === 'modalItemDetail') flushSyncNow();
+          }
         }
       });
     });
   }
 
   // =========================================================
-  // UTILIDADES GENERALES, SOLO LECTURA Y VENCIMIENTO
+  // ACCESO CON PIN Y SESIÓN DE USUARIO
+  // =========================================================
+  function showPinGate(errorMessage) {
+    stopLivePoll();
+    els.inputPinAccess.value = '';
+    if (errorMessage) {
+      els.pinErrorMsg.textContent = errorMessage;
+      els.pinErrorMsg.classList.remove('hidden');
+    } else {
+      els.pinErrorMsg.classList.add('hidden');
+    }
+    els.pinLockScreen.classList.remove('hidden');
+    setTimeout(function () { els.inputPinAccess.focus(); }, 60);
+  }
+
+  function hidePinGate() {
+    els.pinLockScreen.classList.add('hidden');
+  }
+
+  async function handlePinLoginSubmit(e) {
+    e.preventDefault();
+    const pin = els.inputPinAccess.value.trim();
+    if (!pin) return;
+
+    try {
+      els.btnSubmitPin.disabled = true;
+      els.btnSubmitPin.textContent = 'Verificando...';
+      els.pinErrorMsg.classList.add('hidden');
+
+      await Api.loginPin(pin);
+      hidePinGate();
+      renderUserChip();
+      await refreshInitialData();
+      Api.flushPhotoOutbox();
+    } catch (err) {
+      els.pinErrorMsg.textContent = err.message || 'PIN incorrecto';
+      els.pinErrorMsg.classList.remove('hidden');
+      els.inputPinAccess.select();
+    } finally {
+      els.btnSubmitPin.disabled = false;
+      els.btnSubmitPin.textContent = 'Desbloquear';
+    }
+  }
+
+  function renderUserChip() {
+    const sess = Api.getSession();
+    if (!sess || !sess.nombre) {
+      els.userAvatarInitials.textContent = '?';
+      els.userDisplayName.textContent = 'Usuario';
+      return;
+    }
+    const parts = sess.nombre.split(/\s+/).filter(Boolean);
+    const initials = parts.length >= 2
+      ? (parts[0][0] + parts[1][0]).toUpperCase()
+      : parts[0].substring(0, 2).toUpperCase();
+    els.userAvatarInitials.textContent = initials;
+    els.userDisplayName.textContent = parts[0];
+  }
+
+  function openSessionModal() {
+    const sess = Api.getSession();
+    if (!sess) {
+      showPinGate('');
+      return;
+    }
+    els.sessionUserName.textContent = sess.nombre;
+    els.sessionUserRole.textContent = sess.cargo || 'Usuario autorizado';
+    openModal('modalSesionUsuario');
+  }
+
+  function handleLogoutClick() {
+    closeModal('modalSesionUsuario');
+    Api.clearSession();
+    showPinGate('');
+  }
+
+  // =========================================================
+  // CÁMARA DIRECTA WEBRTC (CERO ALMACENAMIENTO EN GALERÍA)
+  // =========================================================
+  async function startDirectCamera(targetContext) {
+    if (isReadOnly()) return;
+    state.cameraTargetContext = targetContext;
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      // Respaldo si el navegador no expone WebRTC
+      if (targetContext === 'ITEM') els.inputItemCamFallback.click();
+      else els.inputGenCamFallback.click();
+      return;
+    }
+
+    try {
+      stopCameraTracksOnly();
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: state.cameraFacing },
+          width: { ideal: 1920 },
+          height: { ideal: 1440 }
+        },
+        audio: false
+      });
+      state.cameraStream = stream;
+      els.liveCameraVideo.srcObject = stream;
+      openModal('modalLiveCamera');
+    } catch (err) {
+      // Si el usuario denegó permiso WebRTC o está en contexto no seguro, usar fallback limpio
+      if (targetContext === 'ITEM') els.inputItemCamFallback.click();
+      else els.inputGenCamFallback.click();
+    }
+  }
+
+  function stopCameraTracksOnly() {
+    if (state.cameraStream) {
+      state.cameraStream.getTracks().forEach(function (t) { t.stop(); });
+      state.cameraStream = null;
+    }
+    if (els.liveCameraVideo) {
+      els.liveCameraVideo.srcObject = null;
+    }
+  }
+
+  function stopDirectCameraAndClose() {
+    stopCameraTracksOnly();
+    closeModal('modalLiveCamera');
+  }
+
+  async function switchCameraFacing() {
+    state.cameraFacing = state.cameraFacing === 'environment' ? 'user' : 'environment';
+    if (state.cameraTargetContext) {
+      await startDirectCamera(state.cameraTargetContext);
+    }
+  }
+
+  async function captureFrameFromDirectCamera() {
+    const video = els.liveCameraVideo;
+    if (!video || !video.videoWidth) return;
+
+    const maxWidth = (window.APP_CONFIG && window.APP_CONFIG.PHOTO_MAX_WIDTH) || 1600;
+    const quality = (window.APP_CONFIG && window.APP_CONFIG.PHOTO_QUALITY) || 0.8;
+
+    let w = video.videoWidth;
+    let h = video.videoHeight;
+    if (w > maxWidth) {
+      h = Math.round((h * maxWidth) / w);
+      w = maxWidth;
+    }
+
+    // Capturar directamente en memoria RAM sin escribir en el almacenamiento ni galería del teléfono
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(video, 0, 0, w, h);
+    const base64Data = canvas.toDataURL('image/jpeg', quality);
+    // Liberar buffer gráfico del canvas inmediatamente
+    canvas.width = 1;
+    canvas.height = 1;
+
+    const contextType = state.cameraTargetContext;
+    stopDirectCameraAndClose();
+
+    if (contextType === 'ITEM') {
+      await sendBase64PhotoForCurrentItem(base64Data);
+    } else {
+      await sendBase64GeneralPhoto(base64Data);
+    }
+  }
+
+  // =========================================================
+  // UTILIDADES GENERALES
   // =========================================================
   function isReadOnly() {
     return Boolean(state.activeInventario && state.activeInventario.estado === 'Finalizado');
@@ -423,53 +681,6 @@
     els.inputFechaInv.value = yyyy + '-' + mm + '-' + dd;
   }
 
-  function getResponsable() {
-    return (localStorage.getItem(Api.STORAGE_KEYS.RESPONSABLE) || '').trim();
-  }
-
-  function renderUserChip() {
-    const name = getResponsable();
-    if (!name) {
-      els.userAvatarInitials.textContent = '?';
-      els.userDisplayName.textContent = 'Tu nombre';
-      return;
-    }
-    const parts = name.split(/\s+/).filter(Boolean);
-    const initials = parts.length >= 2
-      ? (parts[0][0] + parts[1][0]).toUpperCase()
-      : parts[0].substring(0, 2).toUpperCase();
-    els.userAvatarInitials.textContent = initials;
-    els.userDisplayName.textContent = parts[0];
-  }
-
-  function ensureResponsable(callback) {
-    const name = getResponsable();
-    if (name) {
-      callback(name);
-      return;
-    }
-    openResponsableModal(callback);
-  }
-
-  function openResponsableModal(callback) {
-    state.pendingResponsableCallback = callback || null;
-    els.inputResponsableModal.value = getResponsable();
-    openModal('modalResponsable');
-    setTimeout(function () { els.inputResponsableModal.focus(); }, 60);
-  }
-
-  function handleResponsableSubmit(e) {
-    e.preventDefault();
-    const val = els.inputResponsableModal.value.trim();
-    if (!val) return;
-    localStorage.setItem(Api.STORAGE_KEYS.RESPONSABLE, val);
-    renderUserChip();
-    closeModal('modalResponsable');
-    const cb = state.pendingResponsableCallback;
-    state.pendingResponsableCallback = null;
-    if (typeof cb === 'function') cb(val);
-  }
-
   function switchView(viewId) {
     document.querySelectorAll('.view-page').forEach(function (p) {
       p.classList.toggle('hidden', p.id !== viewId);
@@ -477,6 +688,11 @@
     els.allNavButtons.forEach(function (btn) {
       btn.classList.toggle('active', btn.dataset.view === viewId);
     });
+    if (viewId === 'viewConteo' && state.activeInventario && !isReadOnly()) {
+      startLivePoll();
+    } else {
+      stopLivePoll();
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -528,7 +744,6 @@
     if (it.tieneVencimiento && !String(it.fechaVencimiento || '').trim()) {
       return 'FECHA_VENC';
     }
-
     if (it.noContable || it.estadoItem === 'NO_CONTABLE') {
       if (!hasObs && !hasFoto) return 'OBS_Y_FOTO';
       if (!hasObs) return 'OBS';
@@ -542,9 +757,10 @@
   }
 
   // =========================================================
-  // CARGA INICIAL: HOME (INVENTARIOS) Y PROYECTOS
+  // CARGA INICIAL: HOME Y PROYECTOS
   // =========================================================
   async function refreshInitialData() {
+    if (!Api.getSession()) return;
     try {
       els.homeEmptyText.textContent = 'Sincronizando...';
       const res = await Api.getInitData();
@@ -553,6 +769,9 @@
       renderHomeInventarios();
       renderProjectsGrid();
       populateProjectSelect();
+      if (res.offlineCache) {
+        showToast('Mostrando datos guardados en modo offline.', '');
+      }
     } catch (err) {
       els.homeEmptyText.textContent = 'No se pudo cargar la información.';
       showToast(err.message, 'error');
@@ -615,7 +834,7 @@
   }
 
   // =========================================================
-  // PROYECTOS INTUITIVOS
+  // PROYECTOS
   // =========================================================
   function renderProjectsGrid() {
     if (state.proyectos.length === 0) {
@@ -757,15 +976,8 @@
   }
 
   // =========================================================
-  // CREACIÓN DE NUEVO INVENTARIO Y AUTO-IDENTIFICACIÓN DEL TXT
+  // NUEVO INVENTARIO Y LECTURA DEL TXT
   // =========================================================
-  function openNewInventoryModal() {
-    ensureResponsable(function () {
-      els.autoMatchedProjectHint.classList.add('hidden');
-      openModal('modalNuevoInventario');
-    });
-  }
-
   async function handleTxtSelected() {
     const file = els.inputTxtFile.files && els.inputTxtFile.files[0];
     state.parsedTxtCache = null;
@@ -792,7 +1004,6 @@
         '<span class="info-pill">' + res.parsed.discarded90s + ' fam. 90s omitidas</span>';
       els.txtParsedPills.classList.remove('hidden');
 
-      // Identificación automática del proyecto sin importar si trae menos o más etapas
       const matched = TxtParser.matchExistingProject(res.parsed, state.proyectos);
       if (matched) {
         els.selectProyecto.value = matched.idProyecto;
@@ -809,12 +1020,6 @@
 
   async function handleCreateInventarioSubmit(e) {
     e.preventDefault();
-    const responsable = getResponsable();
-    if (!responsable) {
-      openResponsableModal(null);
-      return;
-    }
-
     const proy = state.proyectos.find(function (p) { return p.idProyecto === els.selectProyecto.value; });
     if (!proy) {
       showToast('Selecciona o crea un proyecto.', 'error');
@@ -833,7 +1038,6 @@
         idProyecto: proy.idProyecto,
         nombreProyecto: proy.nombre,
         fechaInventario: els.inputFechaInv.value,
-        responsable: responsable,
         txtFileName: state.parsedTxtCache.fileName,
         txtRawContent: state.parsedTxtCache.rawText,
         items: state.parsedTxtCache.parsed.items
@@ -858,77 +1062,173 @@
   }
 
   // =========================================================
-  // MOTOR DE SINCRONIZACIÓN AUTOMÁTICA EN SEGUNDO PLANO
+  // MOTOR DE CONTEO SIMULTÁNEO MULTIUSUARIO (SYNC DELTA + POLL)
   // =========================================================
   function setSyncPillState(text, mode) {
     els.syncStatusPill.textContent = text;
     els.syncStatusPill.className = 'sync-pill' + (mode ? ' ' + mode : '');
   }
 
-  function markItemChanged() {
-    if (!state.activeInventario || isReadOnly()) return;
-    state.editVersion++;
-    Api.saveLocalDraft(state.activeInventario.idInventario, state.activeItems);
-    renderConteoProgress();
-    setSyncPillState('Guardando...', 'syncing');
+  function startLivePoll() {
+    stopLivePoll();
+    state.livePollInterval = setInterval(function () {
+      if (state.activeInventario && !isReadOnly() && navigator.onLine !== false && !document.hidden) {
+        runDeltaSync(true);
+      }
+    }, 12000);
+  }
 
+  function stopLivePoll() {
+    if (state.livePollInterval) {
+      clearInterval(state.livePollInterval);
+      state.livePollInterval = null;
+    }
+  }
+
+  function markItemChanged(item) {
+    if (!state.activeInventario || isReadOnly() || !item) return;
+
+    state.localRevCounter++;
+    const key = String(item.filaIdx);
+    state.dirtyMap[key] = {
+      item: JSON.parse(JSON.stringify(item)),
+      rev: state.localRevCounter
+    };
+
+    Api.savePendingDeltaItem(state.activeInventario.idInventario, item);
+    renderConteoProgress();
+
+    if (navigator.onLine === false) {
+      setSyncPillState('Modo Offline', 'syncing');
+      return;
+    }
+
+    setSyncPillState('Guardando...', 'syncing');
     clearTimeout(state.syncTimer);
     state.syncTimer = setTimeout(function () {
-      runBackgroundSync();
-    }, 1500);
+      runDeltaSync(false);
+    }, 1200);
   }
 
   async function flushSyncNow() {
     if (isReadOnly()) return;
     clearTimeout(state.syncTimer);
-    if (state.editVersion > state.syncedVersion) {
-      await runBackgroundSync();
+    if (Object.keys(state.dirtyMap).length > 0 && navigator.onLine !== false) {
+      await runDeltaSync(false);
     }
   }
 
-  async function runBackgroundSync() {
-    if (!state.activeInventario || isReadOnly()) return;
-    if (state.isSyncing) return;
-    if (state.editVersion === state.syncedVersion) {
+  async function runDeltaSync(isSilentPoll) {
+    if (!state.activeInventario || state.isSyncing || navigator.onLine === false) return;
+
+    const invId = state.activeInventario.idInventario;
+    const dirtyKeys = Object.keys(state.dirtyMap);
+    if (dirtyKeys.length === 0 && !isSilentPoll) {
       setSyncPillState('Sincronizado', '');
       return;
     }
 
     state.isSyncing = true;
-    const versionToSync = state.editVersion;
-    const invId = state.activeInventario.idInventario;
-    const responsable = getResponsable() || state.activeInventario.responsable || 'Usuario';
+    const sentSnapshot = dirtyKeys.map(function (k) {
+      return { key: k, rev: state.dirtyMap[k].rev, item: state.dirtyMap[k].item };
+    });
+    const changesArray = sentSnapshot.map(function (s) { return s.item; });
 
     try {
-      setSyncPillState('Guardando...', 'syncing');
-      const res = await Api.saveAvance({
-        idInventario: invId,
-        responsable: responsable,
-        items: state.activeItems
-      });
+      if (!isSilentPoll) setSyncPillState('Guardando...', 'syncing');
+      await Api.flushPhotoOutbox();
 
-      state.syncedVersion = Math.max(state.syncedVersion, versionToSync);
+      const res = await Api.syncDelta(invId, changesArray);
+
+      // Limpiar únicamente los ítems que no volvieron a editarse mientras viajaba la petición
+      const syncedIdxs = [];
+      sentSnapshot.forEach(function (s) {
+        if (state.dirtyMap[s.key] && state.dirtyMap[s.key].rev === s.rev) {
+          delete state.dirtyMap[s.key];
+          syncedIdxs.push(s.key);
+        }
+      });
+      if (syncedIdxs.length > 0) {
+        await Api.removeSyncedDeltas(invId, syncedIdxs);
+      }
+
+      // Fusionar conteos simultáneos de otros compañeros sin pisar lo que este usuario tenga sucio o abierto
+      if (Array.isArray(res.items)) {
+        mergeServerItemsIntoActive(res.items);
+      }
+      if (Array.isArray(res.fotos)) {
+        state.activeFotos = res.fotos;
+        els.generalPhotosCount.textContent = String(state.activeFotos.length);
+      }
+
+      if (res.estado === 'Finalizado' && state.activeInventario.estado !== 'Finalizado') {
+        state.activeInventario.estado = 'Finalizado';
+        stopLivePoll();
+        renderConteoHeader();
+        renderItemsView();
+      }
 
       const homeEntry = state.inventarios.find(function (i) { return i.idInventario === invId; });
-      if (homeEntry) {
+      if (homeEntry && res.totalItems !== undefined) {
         homeEntry.totalItems = res.totalItems;
         homeEntry.itemsRevisados = res.itemsRevisados;
         renderHomeInventarios();
       }
 
-      if (state.editVersion === state.syncedVersion) {
-        Api.clearLocalDraft(invId);
-        setSyncPillState('Sincronizado', '');
+      if (Object.keys(state.dirtyMap).length === 0 && !isReadOnly()) {
+        const pendingPhotos = await Api.getPendingPhotosCount(invId);
+        if (pendingPhotos > 0) {
+          setSyncPillState(pendingPhotos + ' foto(s) en cola', 'syncing');
+        } else {
+          setSyncPillState('Sincronizado', '');
+        }
       }
     } catch (err) {
-      setSyncPillState('Guardado local', 'error');
+      if (!isSilentPoll) {
+        setSyncPillState('Cola offline', 'syncing');
+      }
     } finally {
       state.isSyncing = false;
-      if (state.editVersion > state.syncedVersion && !isReadOnly()) {
+      if (Object.keys(state.dirtyMap).length > 0 && navigator.onLine !== false && !isReadOnly()) {
         clearTimeout(state.syncTimer);
-        state.syncTimer = setTimeout(runBackgroundSync, 1200);
+        state.syncTimer = setTimeout(function () { runDeltaSync(false); }, 1000);
       }
     }
+  }
+
+  function mergeServerItemsIntoActive(serverItems) {
+    const openModalIdx = (!els.modalItemDetail.classList.contains('hidden') && state.detailFilaIdx !== null)
+      ? String(state.detailFilaIdx)
+      : null;
+
+    const merged = serverItems.map(function (srvItem) {
+      const k = String(srvItem.filaIdx);
+      srvItem.noContable = Boolean(srvItem.noContable || srvItem.estadoItem === 'NO_CONTABLE');
+      srvItem.tieneVencimiento = Boolean(srvItem.tieneVencimiento || srvItem.fechaVencimiento);
+      srvItem.fechaVencimiento = srvItem.fechaVencimiento ? String(srvItem.fechaVencimiento).substring(0, 10) : '';
+
+      // Si este dispositivo tiene cambios pendientes o tiene este ítem abierto editándose, prevalece el local
+      if (state.dirtyMap[k]) {
+        return state.dirtyMap[k].item;
+      }
+      if (openModalIdx && k === openModalIdx) {
+        const currentLocal = findItemByIdx(openModalIdx);
+        if (currentLocal) return currentLocal;
+      }
+      return srvItem;
+    });
+
+    // Conservar cualquier ítem extra recién creado localmente que aún no esté en serverItems
+    Object.keys(state.dirtyMap).forEach(function (k) {
+      const dirtyIt = state.dirtyMap[k].item;
+      if (dirtyIt.esExtra && !merged.some(function (m) { return String(m.filaIdx) === k; })) {
+        merged.unshift(dirtyIt);
+      }
+    });
+
+    state.activeItems = merged;
+    renderConteoProgress();
+    renderItemsView();
   }
 
   // =========================================================
@@ -939,28 +1239,44 @@
       showToast('Abriendo inventario...', '');
       const res = await Api.getInventario(idInventario);
       state.activeInventario = res.inventario;
-      state.activeItems = (res.items || []).map(function (it) {
+      state.dirtyMap = {};
+
+      const baseItems = (res.items || []).map(function (it) {
         it.noContable = Boolean(it.noContable || it.estadoItem === 'NO_CONTABLE');
         it.tieneVencimiento = Boolean(it.tieneVencimiento || it.fechaVencimiento);
         it.fechaVencimiento = it.fechaVencimiento ? String(it.fechaVencimiento).substring(0, 10) : '';
         return it;
       });
+
+      // Reaplicar deltas offline pendientes guardados en IndexedDB para este inventario
+      if (state.activeInventario.estado !== 'Finalizado') {
+        const savedDeltas = await Api.getPendingDeltasMap(idInventario);
+        const deltaKeys = Object.keys(savedDeltas);
+        if (deltaKeys.length > 0) {
+          deltaKeys.forEach(function (k) {
+            state.localRevCounter++;
+            const dItem = savedDeltas[k];
+            state.dirtyMap[k] = { item: dItem, rev: state.localRevCounter };
+            const pos = baseItems.findIndex(function (x) { return String(x.filaIdx) === k; });
+            if (pos >= 0) baseItems[pos] = dItem;
+            else if (dItem.esExtra) baseItems.unshift(dItem);
+          });
+        }
+      }
+
+      state.activeItems = baseItems;
       state.activeFotos = res.fotos || [];
-      state.editVersion = 0;
-      state.syncedVersion = 0;
 
       if (isReadOnly()) {
-        Api.clearLocalDraft(idInventario);
+        stopLivePoll();
         setSyncPillState('Finalizado · Solo lectura', 'readonly');
+      } else if (navigator.onLine === false) {
+        setSyncPillState('Modo Offline', 'syncing');
+      } else if (Object.keys(state.dirtyMap).length > 0) {
+        setSyncPillState('Sincronizando cola...', 'syncing');
+        setTimeout(function () { runDeltaSync(false); }, 600);
       } else {
-        const draft = Api.getLocalDraft(idInventario);
-        if (draft && Array.isArray(draft.items) && draft.items.length > 0 && Api.isRemoteMode()) {
-          state.activeItems = draft.items;
-          state.editVersion = 1;
-          setTimeout(runBackgroundSync, 800);
-        } else {
-          setSyncPillState('Sincronizado', '');
-        }
+        setSyncPillState('Sincronizado', '');
       }
 
       els.desktopNavConteo.disabled = false;
@@ -1242,8 +1558,8 @@
   }
 
   function findItemByIdx(filaIdx) {
-    const n = Number(filaIdx);
-    return state.activeItems.find(function (x) { return Number(x.filaIdx) === n; });
+    const s = String(filaIdx);
+    return state.activeItems.find(function (x) { return String(x.filaIdx) === s; });
   }
 
   function handleItemListClick(e) {
@@ -1251,23 +1567,13 @@
     if (checkBtn) {
       e.stopPropagation();
       if (isReadOnly()) return;
-      const idx = checkBtn.dataset.quickCheck;
-      ensureResponsable(function () {
-        toggleQuickConforme(idx);
-      });
+      toggleQuickConforme(checkBtn.dataset.quickCheck);
       return;
     }
 
     const holder = e.target.closest('[data-item-idx]');
     if (holder) {
-      const idx = Number(holder.dataset.itemIdx);
-      if (isReadOnly()) {
-        openItemDetailSheet(idx);
-      } else {
-        ensureResponsable(function () {
-          openItemDetailSheet(idx);
-        });
-      }
+      openItemDetailSheet(holder.dataset.itemIdx);
     }
   }
 
@@ -1290,7 +1596,7 @@
     }
 
     refreshSingleItemDom(item);
-    markItemChanged();
+    markItemChanged(item);
   }
 
   function refreshSingleItemDom(item) {
@@ -1331,12 +1637,12 @@
   }
 
   // =========================================================
-  // FICHA DESLIZABLE DEL ÍTEM (CON VENCIMIENTO Y SOLO LECTURA)
+  // FICHA DESLIZABLE DEL ÍTEM
   // =========================================================
   function openItemDetailSheet(filaIdx) {
     const item = findItemByIdx(filaIdx);
     if (!item) return;
-    state.detailFilaIdx = Number(item.filaIdx);
+    state.detailFilaIdx = item.filaIdx;
 
     if (item.noContable || item.estadoItem === 'NO_CONTABLE') {
       state.detailMode = 'NO_CONTABLE';
@@ -1352,7 +1658,7 @@
 
   function populateDetailModal(item) {
     const list = getFilteredItems();
-    const pos = list.findIndex(function (x) { return Number(x.filaIdx) === Number(item.filaIdx); });
+    const pos = list.findIndex(function (x) { return String(x.filaIdx) === String(item.filaIdx); });
     els.detailPositionText.textContent = pos >= 0
       ? ('Ítem ' + (pos + 1) + ' de ' + list.length)
       : ('Ítem #' + item.filaIdx);
@@ -1419,7 +1725,7 @@
 
     syncDetailControlsVisual(item);
     refreshSingleItemDom(item);
-    markItemChanged();
+    markItemChanged(item);
   }
 
   function handleDetailCantidadInput() {
@@ -1447,7 +1753,7 @@
 
     syncDetailControlsVisual(item);
     refreshSingleItemDom(item);
-    markItemChanged();
+    markItemChanged(item);
   }
 
   function handleDetailObsInput() {
@@ -1457,7 +1763,7 @@
     item.observacion = els.detailInputObs.value;
     syncDetailControlsVisual(item);
     refreshSingleItemDom(item);
-    markItemChanged();
+    markItemChanged(item);
   }
 
   function handleDetailVencCheckChange() {
@@ -1475,7 +1781,7 @@
 
     syncDetailControlsVisual(item);
     refreshSingleItemDom(item);
-    markItemChanged();
+    markItemChanged(item);
   }
 
   function handleDetailVencDateChange() {
@@ -1486,7 +1792,7 @@
     item.fechaVencimiento = els.detailInputVencimiento.value;
     syncDetailControlsVisual(item);
     refreshSingleItemDom(item);
-    markItemChanged();
+    markItemChanged(item);
   }
 
   function syncDetailControlsVisual(item) {
@@ -1530,7 +1836,6 @@
       els.detailDiffBadge.textContent = '';
     }
 
-    // Visualización de Fecha de vencimiento
     els.detailVencimientoWrap.classList.toggle('hidden', !item.tieneVencimiento);
     if (isItemExpired(item)) {
       els.detailExpiredBadge.textContent = 'Producto vencido el ' + formatDateDdMmYyyy(item.fechaVencimiento);
@@ -1547,7 +1852,7 @@
 
   function navigateDetailItem(direction) {
     const list = getFilteredItems();
-    const pos = list.findIndex(function (x) { return Number(x.filaIdx) === Number(state.detailFilaIdx); });
+    const pos = list.findIndex(function (x) { return String(x.filaIdx) === String(state.detailFilaIdx); });
     const nextIdx = pos + direction;
     if (nextIdx >= 0 && nextIdx < list.length) {
       openItemDetailSheet(list[nextIdx].filaIdx);
@@ -1555,43 +1860,53 @@
   }
 
   // =========================================================
-  // REGISTRO FOTOGRÁFICO (POR ÍTEM Y GENERAL)
+  // REGISTRO FOTOGRÁFICO DIRECTO A DRIVE (SIN QUEDAR EN DISPOSITIVO)
   // =========================================================
-  async function uploadPhotosForCurrentItem(files) {
-    if (isReadOnly()) return;
-    if (!files || files.length === 0 || !state.activeInventario) return;
+  async function sendBase64PhotoForCurrentItem(base64Data) {
+    if (isReadOnly() || !state.activeInventario) return;
     const item = findItemByIdx(state.detailFilaIdx);
     if (!item) return;
 
-    const responsable = getResponsable() || 'Usuario';
     try {
       els.lblItemCamBtn.textContent = 'Subiendo...';
-      for (let i = 0; i < files.length; i++) {
-        const comp = await Api.compressImageFile(files[i]);
-        const res = await Api.uploadFoto({
-          idInventario: state.activeInventario.idInventario,
-          filaIdx: item.filaIdx,
-          etapa: item.etapa,
-          codigoItem: item.codigo,
-          descripcionFoto: item.observacion || item.descripcion,
-          responsable: responsable,
-          mimeType: comp.mimeType,
-          base64Data: comp.base64Data
-        });
-        if (res.foto) state.activeFotos.push(res.foto);
-        item.fotosCount = Number(item.fotosCount || 0) + 1;
-      }
+      const res = await Api.uploadFotoWithPurge({
+        idInventario: state.activeInventario.idInventario,
+        filaIdx: item.filaIdx,
+        etapa: item.etapa,
+        codigoItem: item.codigo,
+        descripcionFoto: item.observacion || item.descripcion,
+        mimeType: 'image/jpeg',
+        base64Data: base64Data
+      });
+
+      if (res.foto) state.activeFotos.push(res.foto);
+      item.fotosCount = Number(item.fotosCount || 0) + 1;
 
       els.generalPhotosCount.textContent = String(state.activeFotos.length);
       renderDetailItemPhotos(item);
       syncDetailControlsVisual(item);
       refreshSingleItemDom(item);
-      markItemChanged();
-      showToast('Foto guardada', 'success');
+      markItemChanged(item);
+
+      showToast(
+        res.queuedOffline
+          ? 'Foto en cola: se subirá a Drive y borrará del equipo al reconectar.'
+          : 'Foto guardada directamente en Google Drive.',
+        'success'
+      );
     } catch (err) {
-      showToast('Error al subir foto: ' + err.message, 'error');
+      showToast('Error con la foto: ' + err.message, 'error');
     } finally {
       els.lblItemCamBtn.textContent = 'Cámara';
+    }
+  }
+
+  async function uploadPhotosForCurrentItem(files) {
+    if (isReadOnly() || !files || files.length === 0 || !state.activeInventario) return;
+    for (let i = 0; i < files.length; i++) {
+      const comp = await Api.compressImageFile(files[i]);
+      await sendBase64PhotoForCurrentItem(comp.base64Data);
+      comp.base64Data = null;
     }
   }
 
@@ -1599,50 +1914,58 @@
     const itemPhotos = state.activeFotos.filter(function (f) {
       return f.codigoItem === item.codigo && (!f.etapa || f.etapa === item.etapa);
     });
+    const totalCount = Math.max(Number(item.fotosCount || 0), itemPhotos.length);
 
-    if (itemPhotos.length === 0) {
-      els.detailItemPhotosList.innerHTML = item.fotosCount > 0
-        ? '<span class="photo-chip">' + item.fotosCount + ' foto(s) registrada(s)</span>'
-        : '';
+    if (totalCount === 0) {
+      els.detailItemPhotosList.innerHTML = '';
       return;
     }
-
-    els.detailItemPhotosList.innerHTML = itemPhotos.map(function (f, i) {
-      return '<span class="photo-chip">Foto ' + (i + 1) + '</span>';
-    }).join('');
+    const chips = [];
+    for (let i = 0; i < totalCount; i++) {
+      chips.push('<span class="photo-chip">Foto ' + (i + 1) + ' en Drive</span>');
+    }
+    els.detailItemPhotosList.innerHTML = chips.join('');
   }
 
-  async function uploadGeneralPhotos(files) {
-    if (isReadOnly()) return;
-    if (!files || files.length === 0 || !state.activeInventario) return;
-    const responsable = getResponsable() || 'Usuario';
+  async function sendBase64GeneralPhoto(base64Data) {
+    if (isReadOnly() || !state.activeInventario) return;
     const desc = els.genFotoDesc.value.trim();
 
     try {
       els.lblGenCamBtn.textContent = 'Subiendo...';
-      for (let i = 0; i < files.length; i++) {
-        const comp = await Api.compressImageFile(files[i]);
-        const res = await Api.uploadFoto({
-          idInventario: state.activeInventario.idInventario,
-          filaIdx: '',
-          etapa: state.filters.etapa || '',
-          codigoItem: '',
-          descripcionFoto: desc || 'Registro general',
-          responsable: responsable,
-          mimeType: comp.mimeType,
-          base64Data: comp.base64Data
-        });
-        if (res.foto) state.activeFotos.push(res.foto);
-      }
-
+      const res = await Api.uploadFotoWithPurge({
+        idInventario: state.activeInventario.idInventario,
+        filaIdx: '',
+        etapa: state.filters.etapa || '',
+        codigoItem: '',
+        descripcionFoto: desc || 'Vista general',
+        mimeType: 'image/jpeg',
+        base64Data: base64Data
+      });
+      if (res.foto) state.activeFotos.push(res.foto);
       els.genFotoDesc.value = '';
       els.generalPhotosCount.textContent = String(state.activeFotos.length);
       renderGeneralPhotosList();
-      showToast('Foto guardada en Registro Fotográfico', 'success');
+
+      showToast(
+        res.queuedOffline
+          ? 'Foto en cola: se subirá a Drive y borrará del equipo al reconectar.'
+          : 'Foto general guardada directamente en Google Drive.',
+        'success'
+      );
     } catch (err) {
       showToast('Error al subir foto: ' + err.message, 'error');
     } finally {
       els.lblGenCamBtn.textContent = 'Tomar foto';
+    }
+  }
+
+  async function uploadGeneralPhotos(files) {
+    if (isReadOnly() || !files || files.length === 0 || !state.activeInventario) return;
+    for (let i = 0; i < files.length; i++) {
+      const comp = await Api.compressImageFile(files[i]);
+      await sendBase64GeneralPhoto(comp.base64Data);
+      comp.base64Data = null;
     }
   }
 
@@ -1657,7 +1980,7 @@
         '<div class="item-card-main">' +
           '<p class="item-card-desc">' + escapeHtml(f.descripcionFoto || f.nombreArchivo) + '</p>' +
           '<div class="item-card-sub">' +
-            '<span>' + escapeHtml(f.codigoItem ? ('Ítem ' + f.codigoItem) : 'General') + '</span>' +
+            '<span>' + escapeHtml(f.codigoItem ? ('Producto ' + f.codigoItem) : 'General') + '</span>' +
             (f.etapa ? '<span class="mini-stage">' + escapeHtml(f.etapa) + '</span>' : '') +
           '</div>' +
         '</div>' +
@@ -1666,33 +1989,30 @@
   }
 
   // =========================================================
-  // ÍTEM EXTRA Y GENERACIÓN DE PDF EN GOOGLE DRIVE
+  // ÍTEM EXTRA (CON ID GLOBAL SIN COLISIÓN MULTIUSUARIO) Y PDFs
   // =========================================================
   function openExtraItemModal() {
     if (isReadOnly()) return;
-    ensureResponsable(function () {
-      els.formItemExtra.reset();
-      els.extraEtapa.value = state.filters.etapa || (state.activeItems[0] && state.activeItems[0].etapa) || 'E1';
-      els.extraUn.value = 'UN';
-      openModal('modalItemExtra');
-    });
+    els.formItemExtra.reset();
+    els.extraEtapa.value = state.filters.etapa || (state.activeItems[0] && state.activeItems[0].etapa) || 'E1';
+    els.extraUn.value = 'UN';
+    openModal('modalItemExtra');
   }
 
   function handleAddExtraItemSubmit(e) {
     e.preventDefault();
     if (isReadOnly()) return;
 
-    const maxIdx = state.activeItems.reduce(function (acc, it) {
-      return Math.max(acc, Number(it.filaIdx || 0));
-    }, 0);
+    // ID basado en timestamp para que dos usuarios simultáneos nunca colisionen
+    const uniqueIdx = Date.now();
     const cant = parseFloat(els.extraCantidad.value);
 
     const nuevo = {
-      filaIdx: maxIdx + 1,
+      filaIdx: uniqueIdx,
       etapa: els.extraEtapa.value.trim().toUpperCase() || 'General',
       uniNegocio: 'EXTRA',
       descUnidadNeg: state.activeInventario ? state.activeInventario.nombreProyecto : '',
-      codigo: els.extraCodigo.value.trim() || ('EXTRA-' + (maxIdx + 1)),
+      codigo: els.extraCodigo.value.trim() || ('EXTRA-' + String(uniqueIdx).slice(-4)),
       descripcion: els.extraDescripcion.value.trim(),
       un: els.extraUn.value.trim().toUpperCase() || 'UN',
       disponible: 0,
@@ -1714,58 +2034,70 @@
     closeModal('modalItemExtra');
     buildFilterOptionsForActiveInv();
     renderItemsView();
-    markItemChanged();
+    markItemChanged(nuevo);
     showToast('Ítem extra agregado', 'success');
   }
 
   async function handleFinishPdfClick() {
     if (!state.activeInventario || isReadOnly()) return;
 
-    ensureResponsable(async function (responsable) {
-      // 1. Verificar ítems incompletos (diferencias sin obs, no contables sin obs/foto, o check vencimiento sin fecha)
-      const incompletos = state.activeItems.filter(function (it) {
-        return Boolean(getMissingRequirement(it));
+    if (navigator.onLine === false) {
+      showToast('Necesitas conexión a internet para generar los PDFs en Google Drive.', 'error');
+      return;
+    }
+
+    // Sincronizar últimos cambios con compañeros antes de validar cierre
+    await flushSyncNow();
+    await runDeltaSync(true);
+
+    // 1. Verificar ítems con requisitos faltantes
+    const incompletos = state.activeItems.filter(function (it) {
+      return Boolean(getMissingRequirement(it));
+    });
+
+    if (incompletos.length > 0) {
+      resetFilters();
+      state.filters.estado = 'SIN_REQ';
+      updateFilterUiState();
+      renderItemsView();
+      showToast('Completa los datos pendientes en ' + incompletos.length + ' ítem(s) resaltado(s).', 'error');
+      return;
+    }
+
+    // 2. Advertencia si faltan elementos por contar
+    const pendientes = state.activeItems.filter(function (it) { return it.estadoItem === 'PENDIENTE'; });
+    if (pendientes.length > 0) {
+      const ok = confirm('Atención: Faltan ' + pendientes.length + ' elemento(s) por revisar.\n¿Deseas finalizar el inventario y generar el PDF de todas formas?');
+      if (!ok) return;
+    }
+
+    try {
+      els.btnFinishPdf.disabled = true;
+      setSyncPillState('Generando PDFs...', 'syncing');
+
+      const remainingChanges = Object.keys(state.dirtyMap).map(function (k) { return state.dirtyMap[k].item; });
+      const res = await Api.generarPdf({
+        idInventario: state.activeInventario.idInventario,
+        changes: remainingChanges
       });
 
-      if (incompletos.length > 0) {
-        resetFilters();
-        state.filters.estado = 'SIN_REQ';
-        updateFilterUiState();
-        renderItemsView();
-        showToast('Completa los datos pendientes en ' + incompletos.length + ' ítem(s) resaltado(s).', 'error');
-        return;
-      }
+      state.dirtyMap = {};
+      state.activeInventario.estado = 'Finalizado';
+      stopLivePoll();
 
-      // 2. Mensaje de advertencia si aún faltan elementos por contar
-      const pendientes = state.activeItems.filter(function (it) { return it.estadoItem === 'PENDIENTE'; });
-      if (pendientes.length > 0) {
-        const ok = confirm('Atención: Faltan ' + pendientes.length + ' elemento(s) por revisar.\n¿Deseas finalizar el inventario y generar el PDF de todas formas?');
-        if (!ok) return;
-      }
+      renderConteoHeader();
+      renderItemsView();
+      await refreshInitialData();
 
-      try {
-        els.btnFinishPdf.disabled = true;
-        setSyncPillState('Generando PDF...', 'syncing');
-
-        await Api.generarPdf({
-          idInventario: state.activeInventario.idInventario,
-          responsable: responsable,
-          items: state.activeItems
-        });
-
-        state.syncedVersion = state.editVersion;
-        state.activeInventario.estado = 'Finalizado';
-
-        renderConteoHeader();
-        renderItemsView();
-        await refreshInitialData();
-        showToast('Inventario finalizado y PDF guardado en Google Drive.', 'success');
-      } catch (err) {
-        setSyncPillState('Error PDF', 'error');
-        showToast(err.message, 'error');
-      } finally {
-        els.btnFinishPdf.disabled = false;
-      }
-    });
+      const msg = res.fotosPdfGenerado
+        ? 'Inventario finalizado: se guardaron el PDF de Inventario y el PDF de Registro Fotográfico en Drive.'
+        : 'Inventario finalizado y PDF guardado en Google Drive.';
+      showToast(msg, 'success');
+    } catch (err) {
+      setSyncPillState('Error PDF', 'error');
+      showToast(err.message, 'error');
+    } finally {
+      els.btnFinishPdf.disabled = false;
+    }
   }
 })();

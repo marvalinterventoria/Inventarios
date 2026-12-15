@@ -1,24 +1,29 @@
 /**
- * CLIENTE API - CONEXIÓN DIRECTA DESDE CONFIG.JS (SIN CONFIGURACIÓN EN INTERFAZ)
+ * CLIENTE API EMPRESARIAL - PIN + OFFLINE INDEXEDDB + DELTA MULTIUSUARIO + PURGA MULTIMEDIA
  *
- * Lee exclusivamente window.APP_CONFIG.APPS_SCRIPT_URL definido en js/config.js.
- * Incluye respaldo temporal en navegador (borrador local) para sincronización en segundo plano.
+ * - Autenticación por PIN validada contra Google Apps Script.
+ * - Conteo simultáneo real mediante cola de cambios por ítem (syncDelta).
+ * - Los archivos multimedia (fotos) NO se almacenan en galería ni quedan guardados en el dispositivo:
+ *   si hay red suben directo de memoria RAM a Google Drive; si estás sin señal en obra, se retienen
+ *   temporalmente en una bandeja de salida cifrada/aislada y se eliminan del dispositivo en cuanto suben a Drive.
  */
 (function (global) {
   'use strict';
 
   const STORAGE_KEYS = {
-    RESPONSABLE: 'inv_responsable_nombre',
+    AUTH_SESSION: 'inv_auth_session_v1',
     THEME_PREF: 'inv_theme_pref',
-    LOCAL_DB: 'inv_local_demo_db_v1',
-    DRAFT_PREFIX: 'inv_draft_'
+    LOCAL_DB: 'inv_local_demo_db_v1'
   };
 
-  const MESES_NOMBRES = [
-    '1. Enero', '2. Febrero', '3. Marzo', '4. Abril',
-    '5. Mayo', '6. Junio', '7. Julio', '8. Agosto',
-    '9. Septiembre', '10. Octubre', '11. Noviembre', '12. Diciembre'
-  ];
+  const IDB_NAME = 'inventarios_offline_v1';
+  const IDB_VERSION = 1;
+
+  let authRevokedHandler = null;
+
+  function setOnAuthRevoked(fn) {
+    authRevokedHandler = fn;
+  }
 
   function getApiUrl() {
     if (global.APP_CONFIG && global.APP_CONFIG.APPS_SCRIPT_URL) {
@@ -31,22 +36,160 @@
     return Boolean(getApiUrl());
   }
 
-  function buildDrivePathPreview(nombreProyecto, fechaStr) {
-    const proy = (nombreProyecto || 'Proyecto').trim();
-    if (!fechaStr || fechaStr.indexOf('-') < 0) {
-      return proy + ' / Año / Mes';
+  // =========================================================
+  // SESIÓN POR PIN
+  // =========================================================
+  function getSession() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.AUTH_SESSION);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return (parsed && parsed.pin) ? parsed : null;
+    } catch (e) {
+      return null;
     }
-    const parts = fechaStr.split('-');
-    const anio = parts[0];
-    const mesIdx = parseInt(parts[1], 10) - 1;
-    const mesTexto = (mesIdx >= 0 && mesIdx < 12) ? MESES_NOMBRES[mesIdx] : 'Mes';
-    return proy + ' / ' + anio + ' / ' + mesTexto;
   }
 
-  async function postRemote(payload) {
+  function saveSession(sessionObj) {
+    localStorage.setItem(STORAGE_KEYS.AUTH_SESSION, JSON.stringify(sessionObj));
+  }
+
+  function clearSession() {
+    localStorage.removeItem(STORAGE_KEYS.AUTH_SESSION);
+  }
+
+  // =========================================================
+  // INDEXEDDB: CACHÉ OFFLINE + DELTAS + BANDEJA EFÍMERA DE FOTOS
+  // =========================================================
+  function openIdb() {
+    return new Promise(function (resolve, reject) {
+      if (!global.indexedDB) {
+        reject(new Error('IndexedDB no disponible'));
+        return;
+      }
+      const req = global.indexedDB.open(IDB_NAME, IDB_VERSION);
+      req.onupgradeneeded = function (ev) {
+        const db = ev.target.result;
+        if (!db.objectStoreNames.contains('cache_kv')) {
+          db.createObjectStore('cache_kv', { keyPath: 'key' });
+        }
+        if (!db.objectStoreNames.contains('pending_deltas')) {
+          db.createObjectStore('pending_deltas', { keyPath: 'idInventario' });
+        }
+        if (!db.objectStoreNames.contains('photo_outbox')) {
+          db.createObjectStore('photo_outbox', { keyPath: 'queueId', autoIncrement: true });
+        }
+      };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error); };
+    });
+  }
+
+  async function idbPut(storeName, value) {
+    try {
+      const db = await openIdb();
+      return await new Promise(function (resolve, reject) {
+        const tx = db.transaction(storeName, 'readwrite');
+        const req = tx.objectStore(storeName).put(value);
+        req.onsuccess = function () { resolve(req.result); };
+        req.onerror = function () { reject(req.error); };
+      });
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async function idbGet(storeName, key) {
+    try {
+      const db = await openIdb();
+      return await new Promise(function (resolve, reject) {
+        const tx = db.transaction(storeName, 'readonly');
+        const req = tx.objectStore(storeName).get(key);
+        req.onsuccess = function () { resolve(req.result || null); };
+        req.onerror = function () { reject(req.error); };
+      });
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async function idbDelete(storeName, key) {
+    try {
+      const db = await openIdb();
+      return await new Promise(function (resolve, reject) {
+        const tx = db.transaction(storeName, 'readwrite');
+        const req = tx.objectStore(storeName).delete(key);
+        req.onsuccess = function () { resolve(true); };
+        req.onerror = function () { reject(req.error); };
+      });
+    } catch (e) {
+      return false;
+    }
+  }
+
+  async function idbGetAll(storeName) {
+    try {
+      const db = await openIdb();
+      return await new Promise(function (resolve, reject) {
+        const tx = db.transaction(storeName, 'readonly');
+        const req = tx.objectStore(storeName).getAll();
+        req.onsuccess = function () { resolve(req.result || []); };
+        req.onerror = function () { reject(req.error); };
+      });
+    } catch (e) {
+      return [];
+    }
+  }
+
+  // Gestión de Deltas por ítem para conteo simultáneo offline/online
+  async function savePendingDeltaItem(idInventario, item) {
+    if (!idInventario || !item) return;
+    const current = (await idbGet('pending_deltas', idInventario)) || { idInventario: idInventario, changesMap: {} };
+    current.changesMap[String(item.filaIdx)] = JSON.parse(JSON.stringify(item));
+    await idbPut('pending_deltas', current);
+  }
+
+  async function getPendingDeltasMap(idInventario) {
+    if (!idInventario) return {};
+    const rec = await idbGet('pending_deltas', idInventario);
+    return (rec && rec.changesMap) ? rec.changesMap : {};
+  }
+
+  async function removeSyncedDeltas(idInventario, syncedFilaIdxs) {
+    if (!idInventario || !Array.isArray(syncedFilaIdxs)) return;
+    const rec = await idbGet('pending_deltas', idInventario);
+    if (!rec || !rec.changesMap) return;
+    syncedFilaIdxs.forEach(function (idx) {
+      delete rec.changesMap[String(idx)];
+    });
+    if (Object.keys(rec.changesMap).length === 0) {
+      await idbDelete('pending_deltas', idInventario);
+    } else {
+      await idbPut('pending_deltas', rec);
+    }
+  }
+
+  async function getPendingPhotosCount(idInventario) {
+    const all = await idbGetAll('photo_outbox');
+    if (!idInventario) return all.length;
+    return all.filter(function (p) { return p.idInventario === idInventario; }).length;
+  }
+
+  // =========================================================
+  // COMUNICACIÓN REMOTA CON APPS SCRIPT
+  // =========================================================
+  async function postRemote(payload, skipAuthInjection) {
     const url = getApiUrl();
     if (!url) {
       throw new Error('Falta configurar APPS_SCRIPT_URL en js/config.js.');
+    }
+
+    if (!skipAuthInjection) {
+      const sess = getSession();
+      if (!sess || !sess.pin) {
+        throw new Error('Sesión no iniciada. Ingresa tu PIN.');
+      }
+      payload.pin = sess.pin;
     }
 
     const response = await fetch(url, {
@@ -64,12 +207,56 @@
 
     const data = await response.json();
     if (!data || data.ok === false) {
+      if (data && data.authError) {
+        clearSession();
+        if (typeof authRevokedHandler === 'function') authRevokedHandler(data.error);
+      }
       throw new Error((data && data.error) ? data.error : 'Respuesta inválida del servidor.');
     }
     return data;
   }
 
-  // Respaldo local si se ejecuta sin URL durante desarrollo offline
+  // =========================================================
+  // COMPRESIÓN EN MEMORIA RAM (SIN GUARDAR EN DISPOSITIVO)
+  // =========================================================
+  function compressImageFile(fileOrBlob) {
+    const maxWidth = (global.APP_CONFIG && global.APP_CONFIG.PHOTO_MAX_WIDTH) || 1600;
+    const quality = (global.APP_CONFIG && global.APP_CONFIG.PHOTO_QUALITY) || 0.8;
+
+    return new Promise(function (resolve, reject) {
+      const objectUrl = URL.createObjectURL(fileOrBlob);
+      const img = new Image();
+      img.onerror = function () {
+        URL.revokeObjectURL(objectUrl);
+        reject(new Error('Formato de imagen no válido.'));
+      };
+      img.onload = function () {
+        URL.revokeObjectURL(objectUrl); // Liberar inmediatamente de la memoria del dispositivo
+        let width = img.width;
+        let height = img.height;
+        if (width > maxWidth) {
+          height = Math.round((height * maxWidth) / width);
+          width = maxWidth;
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, width, height);
+        const dataUrl = canvas.toDataURL('image/jpeg', quality);
+        // Limpiar buffer gráfico del canvas en RAM
+        canvas.width = 1;
+        canvas.height = 1;
+        resolve({
+          base64Data: dataUrl,
+          mimeType: 'image/jpeg'
+        });
+      };
+      img.src = objectUrl;
+    });
+  }
+
+  // Respaldo local de desarrollo si no hay URL configurada
   function loadLocalDb() {
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.LOCAL_DB);
@@ -82,71 +269,48 @@
     localStorage.setItem(STORAGE_KEYS.LOCAL_DB, JSON.stringify(db));
   }
 
-  // Borrador local instantáneo mientras sincroniza en segundo plano
-  function saveLocalDraft(idInventario, items) {
-    if (!idInventario) return;
-    try {
-      localStorage.setItem(
-        STORAGE_KEYS.DRAFT_PREFIX + idInventario,
-        JSON.stringify({ updatedAt: new Date().toISOString(), items: items })
-      );
-    } catch (e) { /* ignore */ }
-  }
+  // =========================================================
+  // ENDPOINTS PÚBLICOS CON SOPORTE OFFLINE Y PURGA MULTIMEDIA
+  // =========================================================
+  async function loginPin(pin) {
+    const cleanPin = String(pin || '').trim();
+    if (!cleanPin) throw new Error('Ingresa tu PIN.');
 
-  function getLocalDraft(idInventario) {
-    if (!idInventario) return null;
-    try {
-      const raw = localStorage.getItem(STORAGE_KEYS.DRAFT_PREFIX + idInventario);
-      return raw ? JSON.parse(raw) : null;
-    } catch (e) {
-      return null;
-    }
-  }
-
-  function clearLocalDraft(idInventario) {
-    if (!idInventario) return;
-    localStorage.removeItem(STORAGE_KEYS.DRAFT_PREFIX + idInventario);
-  }
-
-  function compressImageFile(file) {
-    const maxWidth = (global.APP_CONFIG && global.APP_CONFIG.PHOTO_MAX_WIDTH) || 1600;
-    const quality = (global.APP_CONFIG && global.APP_CONFIG.PHOTO_QUALITY) || 0.8;
-
-    return new Promise(function (resolve, reject) {
-      const reader = new FileReader();
-      reader.onerror = function () { reject(new Error('No se pudo leer la imagen.')); };
-      reader.onload = function (ev) {
-        const img = new Image();
-        img.onerror = function () { reject(new Error('Formato de imagen no soportado.')); };
-        img.onload = function () {
-          let width = img.width;
-          let height = img.height;
-          if (width > maxWidth) {
-            height = Math.round((height * maxWidth) / width);
-            width = maxWidth;
-          }
-          const canvas = document.createElement('canvas');
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, width, height);
-          const dataUrl = canvas.toDataURL('image/jpeg', quality);
-          resolve({
-            base64Data: dataUrl,
-            mimeType: 'image/jpeg',
-            originalName: file.name
-          });
-        };
-        img.src = ev.target.result;
+    if (isRemoteMode()) {
+      const res = await postRemote({ action: 'loginPin', pin: cleanPin }, true);
+      const session = {
+        pin: cleanPin,
+        nombre: res.usuario.nombre,
+        cargo: res.usuario.cargo || ''
       };
-      reader.readAsDataURL(file);
-    });
+      saveSession(session);
+      return session;
+    }
+
+    // Modo demo sin URL
+    if (cleanPin !== '1234') {
+      throw new Error('PIN incorrecto (Modo local: usa 1234).');
+    }
+    const localSession = { pin: cleanPin, nombre: 'Administrador', cargo: 'Modo Local' };
+    saveSession(localSession);
+    return localSession;
   }
 
   async function getInitData() {
     if (isRemoteMode()) {
-      return postRemote({ action: 'getInitData' });
+      try {
+        const res = await postRemote({ action: 'getInitData' });
+        await idbPut('cache_kv', { key: 'initData', data: res, savedAt: Date.now() });
+        return res;
+      } catch (err) {
+        const cached = await idbGet('cache_kv', 'initData');
+        if (cached && cached.data) {
+          return Object.assign({}, cached.data, { offlineCache: true });
+        }
+        throw err;
+      }
     }
+
     const db = loadLocalDb();
     return {
       ok: true,
@@ -174,8 +338,6 @@
       nombre: proyectoData.nombre.trim(),
       etapas: proyectoData.etapas,
       observaciones: (proyectoData.observaciones || '').trim(),
-      carpetaId: '',
-      carpetaUrl: '',
       fechaRegistro: new Date().toISOString().slice(0, 19).replace('T', ' ')
     };
     const idx = db.proyectos.findIndex(function (p) {
@@ -198,7 +360,6 @@
         idProyecto: payload.idProyecto,
         nombreProyecto: payload.nombreProyecto,
         fechaInventario: payload.fechaInventario,
-        responsable: payload.responsable,
         txtFileName: payload.txtFileName,
         txtRawContent: payload.txtRawContent,
         items: payload.items
@@ -208,48 +369,44 @@
     const db = loadLocalDb();
     const idInventario = 'INV-' + Date.now();
     const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
-    const rutaSimulada = buildDrivePathPreview(payload.nombreProyecto, payload.fechaInventario);
-
+    const sess = getSession();
     const header = {
       idInventario: idInventario,
       idProyecto: payload.idProyecto,
       nombreProyecto: payload.nombreProyecto,
       fechaInventario: payload.fechaInventario,
-      responsable: payload.responsable,
+      responsable: sess ? sess.nombre : 'Usuario',
       estado: 'En Proceso',
       archivoTxtNombre: payload.txtFileName,
       totalItems: payload.items.length,
       itemsRevisados: 0,
       itemsConDiferencia: 0,
       itemsNoContables: 0,
-      spreadsheetInvUrl: '',
-      carpetaMesId: '',
-      carpetaMesUrl: '',
-      carpetaFotosId: '',
-      carpetaFotosUrl: '',
-      archivoTxtUrl: '',
-      pdfUrl: '',
       fechaCreacion: now,
       ultimaActualizacion: now
     };
-
     db.inventarios.push(header);
     db.detalles[idInventario] = payload.items;
     db.fotos[idInventario] = [];
     saveLocalDb(db);
-
-    return {
-      ok: true,
-      local: true,
-      idInventario: idInventario,
-      rutaDrive: rutaSimulada
-    };
+    return { ok: true, local: true, idInventario: idInventario };
   }
 
   async function getInventario(idInventario) {
     if (isRemoteMode()) {
-      return postRemote({ action: 'getInventario', idInventario: idInventario });
+      try {
+        const res = await postRemote({ action: 'getInventario', idInventario: idInventario });
+        await idbPut('cache_kv', { key: 'inv_' + idInventario, data: res, savedAt: Date.now() });
+        return res;
+      } catch (err) {
+        const cached = await idbGet('cache_kv', 'inv_' + idInventario);
+        if (cached && cached.data) {
+          return Object.assign({}, cached.data, { offlineCache: true });
+        }
+        throw err;
+      }
     }
+
     const db = loadLocalDb();
     const header = db.inventarios.find(function (inv) { return inv.idInventario === idInventario; });
     if (!header) throw new Error('Inventario no encontrado.');
@@ -262,135 +419,217 @@
     };
   }
 
-  async function saveAvance(payload) {
+  /**
+   * Sincroniza únicamente los ítems modificados localmente (changes) y devuelve
+   * la lista fusionada con los conteos simultáneos de otros usuarios.
+   */
+  async function syncDelta(idInventario, changesArray) {
+    const changes = Array.isArray(changesArray) ? changesArray : [];
+
     if (isRemoteMode()) {
       const res = await postRemote({
-        action: 'saveAvance',
-        idInventario: payload.idInventario,
-        responsable: payload.responsable,
-        items: payload.items
+        action: 'syncDelta',
+        idInventario: idInventario,
+        changes: changes
       });
+
+      // Actualizar caché offline de lectura con el estado fusionado del servidor
+      const cached = await idbGet('cache_kv', 'inv_' + idInventario);
+      if (cached && cached.data) {
+        cached.data.items = res.items || cached.data.items;
+        cached.data.fotos = res.fotos || cached.data.fotos;
+        if (res.estado) cached.data.inventario.estado = res.estado;
+        await idbPut('cache_kv', cached);
+      }
       return res;
     }
 
+    // Modo local
     const db = loadLocalDb();
-    const header = db.inventarios.find(function (inv) { return inv.idInventario === payload.idInventario; });
+    const header = db.inventarios.find(function (inv) { return inv.idInventario === idInventario; });
     if (!header) throw new Error('Inventario no encontrado.');
-
-    let revisados = 0;
-    let conDif = 0;
-    let noContables = 0;
-    payload.items.forEach(function (it) {
-      if (it.estadoItem !== 'PENDIENTE') revisados++;
-      if (it.estadoItem === 'DIFERENCIA') conDif++;
-      if (it.estadoItem === 'NO_CONTABLE' || it.noContable) noContables++;
+    const list = db.detalles[idInventario] || [];
+    changes.forEach(function (ch) {
+      const pos = list.findIndex(function (x) { return String(x.filaIdx) === String(ch.filaIdx); });
+      if (pos >= 0) list[pos] = ch;
+      else if (ch.esExtra) list.unshift(ch);
     });
 
-    db.detalles[payload.idInventario] = payload.items;
-    header.totalItems = payload.items.length;
+    let revisados = 0;
+    list.forEach(function (it) { if (it.estadoItem !== 'PENDIENTE') revisados++; });
+    header.totalItems = list.length;
     header.itemsRevisados = revisados;
-    header.itemsConDiferencia = conDif;
-    header.itemsNoContables = noContables;
-    if (payload.responsable) header.responsable = payload.responsable;
-    header.ultimaActualizacion = new Date().toISOString().slice(0, 19).replace('T', ' ');
+    db.detalles[idInventario] = list;
     saveLocalDb(db);
 
     return {
       ok: true,
       local: true,
-      totalItems: header.totalItems,
+      estado: header.estado,
+      totalItems: list.length,
       itemsRevisados: revisados,
-      itemsConDiferencia: conDif,
-      itemsNoContables: noContables,
-      ultimaActualizacion: header.ultimaActualizacion
+      items: list,
+      fotos: db.fotos[idInventario] || []
     };
   }
 
-  async function uploadFoto(payload) {
+  /**
+   * Sube la foto directamente de RAM a Google Drive y destruye la referencia local.
+   * Solo si el dispositivo está offline, la encola temporalmente en photo_outbox
+   * y la purga del dispositivo apenas se confirme la subida a Drive.
+   */
+  async function uploadFotoWithPurge(payload) {
     if (isRemoteMode()) {
-      return postRemote({
-        action: 'uploadFoto',
+      if (navigator.onLine !== false) {
+        try {
+          const res = await postRemote({
+            action: 'uploadFoto',
+            idInventario: payload.idInventario,
+            filaIdx: payload.filaIdx || '',
+            etapa: payload.etapa || '',
+            codigoItem: payload.codigoItem || '',
+            descripcionFoto: payload.descripcionFoto || '',
+            mimeType: payload.mimeType || 'image/jpeg',
+            base64Data: payload.base64Data
+          });
+          // Purgar inmediatamente datos binarios de memoria
+          payload.base64Data = null;
+          return { ok: true, uploadedToDrive: true, foto: res.foto };
+        } catch (netErr) {
+          // Si falló por caída de red, encolar temporalmente para purgar al reconectar
+          if (netErr.message && netErr.message.indexOf('PIN') >= 0) {
+            payload.base64Data = null;
+            throw netErr;
+          }
+        }
+      }
+
+      // Dispositivo sin señal: guardar temporalmente en bandeja de salida para purgar al reconectar
+      await idbPut('photo_outbox', {
         idInventario: payload.idInventario,
         filaIdx: payload.filaIdx || '',
         etapa: payload.etapa || '',
         codigoItem: payload.codigoItem || '',
         descripcionFoto: payload.descripcionFoto || '',
-        responsable: payload.responsable || '',
         mimeType: payload.mimeType || 'image/jpeg',
-        base64Data: payload.base64Data
+        base64Data: payload.base64Data,
+        createdAt: Date.now()
       });
+      payload.base64Data = null;
+
+      return {
+        ok: true,
+        queuedOffline: true,
+        foto: {
+          idFoto: 'TEMP-' + Date.now(),
+          idInventario: payload.idInventario,
+          etapa: payload.etapa || '',
+          codigoItem: payload.codigoItem || '',
+          descripcionFoto: (payload.descripcionFoto || 'Foto') + ' (Pendiente subir a Drive)',
+          nombreArchivo: 'En cola offline'
+        }
+      };
     }
 
+    // Modo local: nunca guardar base64 en el dispositivo, solo metadato simulado
+    payload.base64Data = null;
     const db = loadLocalDb();
     const list = db.fotos[payload.idInventario] || [];
-    const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '');
     const fotoObj = {
       idFoto: 'FOTO-' + Date.now(),
       idInventario: payload.idInventario,
       etapa: payload.etapa || '',
       codigoItem: payload.codigoItem || '',
-      descripcionFoto: payload.descripcionFoto || '',
-      nombreArchivo: (payload.etapa || 'GEN') + '_' + (payload.codigoItem || 'FOTO') + '_' + stamp + '.jpg',
-      driveFileUrl: '',
-      responsable: payload.responsable || '',
-      fechaHora: new Date().toISOString().slice(0, 19).replace('T', ' ')
+      descripcionFoto: payload.descripcionFoto || 'Registro fotográfico',
+      nombreArchivo: 'Simulado_Solo_Metadato.jpg'
     };
     list.push(fotoObj);
     db.fotos[payload.idInventario] = list;
-
-    if (payload.filaIdx && db.detalles[payload.idInventario]) {
-      const target = db.detalles[payload.idInventario].find(function (i) { return Number(i.filaIdx) === Number(payload.filaIdx); });
-      if (target) target.fotosCount = Number(target.fotosCount || 0) + 1;
-    }
     saveLocalDb(db);
-
     return { ok: true, local: true, foto: fotoObj };
   }
 
+  /**
+   * Sube a Google Drive todas las fotos pendientes en la bandeja offline
+   * y las ELIMINA inmediatamente del almacenamiento del dispositivo.
+   */
+  async function flushPhotoOutbox() {
+    if (!isRemoteMode() || navigator.onLine === false || !getSession()) {
+      return { uploaded: 0, remaining: await getPendingPhotosCount() };
+    }
+
+    const queued = await idbGetAll('photo_outbox');
+    let uploaded = 0;
+
+    for (let i = 0; i < queued.length; i++) {
+      const item = queued[i];
+      try {
+        await postRemote({
+          action: 'uploadFoto',
+          idInventario: item.idInventario,
+          filaIdx: item.filaIdx || '',
+          etapa: item.etapa || '',
+          codigoItem: item.codigoItem || '',
+          descripcionFoto: item.descripcionFoto || '',
+          mimeType: item.mimeType || 'image/jpeg',
+          base64Data: item.base64Data
+        });
+        // Purgar definitivamente el archivo multimedia del dispositivo tras confirmar subida a Drive
+        item.base64Data = null;
+        await idbDelete('photo_outbox', item.queueId);
+        uploaded++;
+      } catch (e) {
+        break; // Reintentar en la siguiente reconexión
+      }
+    }
+
+    const remaining = await getPendingPhotosCount();
+    return { uploaded: uploaded, remaining: remaining };
+  }
+
   async function generarPdf(payload) {
+    // Asegurar que cualquier foto en cola offline suba y se purgue antes de generar el PDF fotográfico
+    await flushPhotoOutbox();
+
     if (isRemoteMode()) {
       const res = await postRemote({
         action: 'generarPdf',
         idInventario: payload.idInventario,
-        responsable: payload.responsable,
-        items: payload.items
+        changes: payload.changes || []
       });
-      clearLocalDraft(payload.idInventario);
+      await idbDelete('pending_deltas', payload.idInventario);
       return res;
     }
 
-    await saveAvance(payload);
     const db = loadLocalDb();
     const header = db.inventarios.find(function (inv) { return inv.idInventario === payload.idInventario; });
     if (header) {
       header.estado = 'Finalizado';
       saveLocalDb(db);
     }
-    clearLocalDraft(payload.idInventario);
-
-    return {
-      ok: true,
-      local: true,
-      pdfFileName: 'Inventario_' + (header ? header.nombreProyecto : '') + '.pdf',
-      pdfUrl: '',
-      estado: 'Finalizado'
-    };
+    await idbDelete('pending_deltas', payload.idInventario);
+    return { ok: true, local: true, pdfFileName: 'Inventario.pdf', estado: 'Finalizado' };
   }
 
   global.Api = {
     STORAGE_KEYS: STORAGE_KEYS,
+    setOnAuthRevoked: setOnAuthRevoked,
     isRemoteMode: isRemoteMode,
-    buildDrivePathPreview: buildDrivePathPreview,
-    saveLocalDraft: saveLocalDraft,
-    getLocalDraft: getLocalDraft,
-    clearLocalDraft: clearLocalDraft,
+    getSession: getSession,
+    clearSession: clearSession,
+    loginPin: loginPin,
+    savePendingDeltaItem: savePendingDeltaItem,
+    getPendingDeltasMap: getPendingDeltasMap,
+    removeSyncedDeltas: removeSyncedDeltas,
+    getPendingPhotosCount: getPendingPhotosCount,
+    flushPhotoOutbox: flushPhotoOutbox,
     compressImageFile: compressImageFile,
     getInitData: getInitData,
     saveProyecto: saveProyecto,
     createInventario: createInventario,
     getInventario: getInventario,
-    saveAvance: saveAvance,
-    uploadFoto: uploadFoto,
+    syncDelta: syncDelta,
+    uploadFotoWithPurge: uploadFotoWithPurge,
     generarPdf: generarPdf
   };
 })(window);

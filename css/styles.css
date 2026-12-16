@@ -2331,6 +2331,12 @@ html, body {
   padding: 0 9px;
 }
 
+@media (max-width: 1023px) {
+  .desktop-only-pdf-view {
+    display: none !important;
+  }
+}
+
 /* Chips interactivos de fotos (previsualizar y eliminar) */
 .photo-chip-interactive {
   display: inline-flex;

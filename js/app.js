@@ -1612,10 +1612,15 @@
     }
   }
 
+  function isDesktopViewport() {
+    return window.innerWidth >= 1024;
+  }
+
   function renderConteoHeader() {
     const inv = state.activeInventario;
     if (!inv) return;
     const readOnly = isReadOnly();
+    const onDesktop = isDesktopViewport();
 
     els.activeInvProject.textContent = inv.nombreProyecto;
     els.activeInvDate.textContent = formatDateDdMmYyyy(inv.fechaInventario);
@@ -1627,8 +1632,8 @@
     els.btnGenPdfFotos.classList.toggle('hidden', readOnly);
     els.btnFinalizeInv.classList.toggle('hidden', readOnly);
 
-    const hasPdfTabla = Boolean(inv.pdfUrl);
-    const hasPdfFotos = Boolean(inv.pdfFotosUrl);
+    const hasPdfTabla = Boolean(inv.pdfUrl) && onDesktop;
+    const hasPdfFotos = Boolean(inv.pdfFotosUrl) && onDesktop;
 
     els.btnQuickViewPdfTabla.classList.toggle('hidden', !hasPdfTabla);
     els.lblQuickViewPdfTabla.classList.toggle('hidden', !readOnly);
@@ -3335,7 +3340,7 @@
   }
 
   async function handleQuickViewExistingPdf(tipo) {
-    if (!state.activeInventario) return;
+    if (!state.activeInventario || !isDesktopViewport()) return;
     if (navigator.onLine === false) {
       showToast('Necesitas conexión a internet para abrir la vista rápida del PDF.', 'error');
       return;
@@ -3452,9 +3457,11 @@
       els.btnGenPdfTabla.disabled = true;
       setSyncPillState('Generando PDF Tabla...', 'syncing');
 
+      const onDesktop = isDesktopViewport();
       const remainingChanges = Object.keys(state.dirtyMap).map(function (k) { return state.dirtyMap[k].item; });
       const res = await Api.generarPdfTabla({
         idInventario: state.activeInventario.idInventario,
+        includePreview: onDesktop,
         changes: remainingChanges
       });
 
@@ -3467,10 +3474,11 @@
       }
 
       setSyncPillState('PDF Tabla en Drive', '');
-      showToast('PDF de la Tabla generado. Mostrando vista rápida.', 'success');
-
-      if (res.pdfBase64) {
+      if (onDesktop && res.pdfBase64) {
+        showToast('PDF de la Tabla generado. Mostrando vista rápida.', 'success');
         showPdfPreviewFromBase64('Vista Rápida · Inventario', res.pdfBase64);
+      } else {
+        showToast('PDF de la Tabla actualizado en Google Drive.', 'success');
       }
     } catch (err) {
       setSyncPillState('Error PDF', 'error');
@@ -3502,9 +3510,11 @@
       els.btnGenPdfFotos.disabled = true;
       setSyncPillState('Generando PDF Fotos...', 'syncing');
 
+      const onDesktop = isDesktopViewport();
       const remainingChanges = Object.keys(state.dirtyMap).map(function (k) { return state.dirtyMap[k].item; });
       const res = await Api.generarPdfFotos({
         idInventario: state.activeInventario.idInventario,
+        includePreview: onDesktop,
         changes: remainingChanges
       });
 
@@ -3516,10 +3526,11 @@
       }
 
       setSyncPillState('PDF Fotos en Drive', '');
-      showToast('PDF de Registro Fotográfico generado. Mostrando vista rápida.', 'success');
-
-      if (res.pdfBase64) {
+      if (onDesktop && res.pdfBase64) {
+        showToast('PDF de Registro Fotográfico generado. Mostrando vista rápida.', 'success');
         showPdfPreviewFromBase64('Vista Rápida · Registro Fotográfico', res.pdfBase64);
+      } else {
+        showToast('PDF de Registro Fotográfico actualizado en Google Drive.', 'success');
       }
     } catch (err) {
       setSyncPillState('Error PDF Fotos', 'error');

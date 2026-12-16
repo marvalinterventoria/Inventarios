@@ -5,18 +5,18 @@
  *   actualizaciones al instante en celular/escritorio, con caída inmediata a caché sin conexión.
  * - Nunca cachea archivos multimedia ni fotos en el dispositivo.
  */
-const CACHE_NAME = 'inventarios-pwa-v8';
+const CACHE_NAME = 'inventarios-pwa-v9';
 
 const APP_SHELL = [
   './',
   './index.html',
   './manifest.webmanifest',
-  './css/styles.css?v=8',
-  './js/config.js?v=8',
-  './js/txtParser.js?v=8',
-  './js/mathCalc.js?v=8',
-  './js/api.js?v=8',
-  './js/app.js?v=8',
+  './css/styles.css?v=9',
+  './js/config.js?v=9',
+  './js/txtParser.js?v=9',
+  './js/mathCalc.js?v=9',
+  './js/api.js?v=9',
+  './js/app.js?v=9',
   './icons/app-icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png'

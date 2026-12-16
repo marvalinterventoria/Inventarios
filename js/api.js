@@ -714,6 +714,7 @@
       const res = await postRemote({
         action: 'generarPdfTabla',
         idInventario: payload.idInventario,
+        includePreview: Boolean(payload.includePreview),
         changes: payload.changes || []
       });
       await idbDelete('pending_deltas', payload.idInventario);
@@ -728,6 +729,7 @@
       const res = await postRemote({
         action: 'generarPdfFotos',
         idInventario: payload.idInventario,
+        includePreview: Boolean(payload.includePreview),
         changes: payload.changes || []
       });
       return res;

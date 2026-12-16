@@ -27,6 +27,13 @@
     lastScrubLetter: '',
     expandedFamExceptionsCod: '',
     famExceptionSearch: '',
+    viewingFoto: null,
+    currentPdfBlobUrl: null,
+    comparativoCache: {},
+    comparativoPrevInv: null,
+    comparativoPrevItems: [],
+    comparativoFilter: 'NOVEDAD',
+    comparativoQuery: '',
 
     filters: {
       query: '',
@@ -166,8 +173,14 @@
         if (currentDy > 85) {
           sheet.style.transform = '';
           sheet.style.transition = '';
-          overlay.classList.add('hidden');
-          if (overlay.id === 'modalItemDetail') flushSyncNow();
+          if (overlay.id === 'modalPhotoViewer') {
+            closePhotoViewerModal();
+          } else if (overlay.id === 'modalPdfPreview') {
+            closePdfPreviewModal();
+          } else {
+            overlay.classList.add('hidden');
+            if (overlay.id === 'modalItemDetail') flushSyncNow();
+          }
         } else {
           sheet.style.transform = 'translateY(0)';
           setTimeout(function () {
@@ -313,11 +326,16 @@
     els.activeProgressCompact = document.getElementById('activeProgressCompact');
     els.slimProgressFill = document.getElementById('slimProgressFill');
     els.btnOpenFamilias = document.getElementById('btnOpenFamilias');
+    els.btnOpenComparativo = document.getElementById('btnOpenComparativo');
     els.btnOpenGeneralPhotos = document.getElementById('btnOpenGeneralPhotos');
     els.generalPhotosCount = document.getElementById('generalPhotosCount');
     els.btnOpenExtraItem = document.getElementById('btnOpenExtraItem');
     els.btnGenPdfTabla = document.getElementById('btnGenPdfTabla');
+    els.btnQuickViewPdfTabla = document.getElementById('btnQuickViewPdfTabla');
+    els.lblQuickViewPdfTabla = document.getElementById('lblQuickViewPdfTabla');
     els.btnGenPdfFotos = document.getElementById('btnGenPdfFotos');
+    els.btnQuickViewPdfFotos = document.getElementById('btnQuickViewPdfFotos');
+    els.lblQuickViewPdfFotos = document.getElementById('lblQuickViewPdfFotos');
     els.btnFinalizeInv = document.getElementById('btnFinalizeInv');
 
     // Buscador único, filtros y Barra Índice
@@ -353,6 +371,7 @@
     els.detailDispPill = document.getElementById('detailDispPill');
     els.detailDescripcion = document.getElementById('detailDescripcion');
     els.detailFamilia = document.getElementById('detailFamilia');
+    els.detailCountedByBadge = document.getElementById('detailCountedByBadge');
     els.btnModeConforme = document.getElementById('btnModeConforme');
     els.btnModeContar = document.getElementById('btnModeContar');
     els.btnModeNoContable = document.getElementById('btnModeNoContable');
@@ -422,6 +441,33 @@
     els.extraUn = document.getElementById('extraUn');
     els.extraCantidad = document.getElementById('extraCantidad');
     els.extraObservacion = document.getElementById('extraObservacion');
+
+    // Visor de Fotografía
+    els.modalPhotoViewer = document.getElementById('modalPhotoViewer');
+    els.photoViewerTitle = document.getElementById('photoViewerTitle');
+    els.photoViewerMeta = document.getElementById('photoViewerMeta');
+    els.photoViewerLoading = document.getElementById('photoViewerLoading');
+    els.photoViewerImg = document.getElementById('photoViewerImg');
+    els.btnClosePhotoViewer = document.getElementById('btnClosePhotoViewer');
+    els.btnClosePhotoViewerFooter = document.getElementById('btnClosePhotoViewerFooter');
+    els.btnDeleteCurrentPhoto = document.getElementById('btnDeleteCurrentPhoto');
+
+    // Comparativo con Inventario Anterior
+    els.modalComparativo = document.getElementById('modalComparativo');
+    els.comparativoControlsWrap = document.getElementById('comparativoControlsWrap');
+    els.selectComparativoInv = document.getElementById('selectComparativoInv');
+    els.comparativoKpis = document.getElementById('comparativoKpis');
+    els.comparativoFilterPills = document.getElementById('comparativoFilterPills');
+    els.inputSearchComparativo = document.getElementById('inputSearchComparativo');
+    els.comparativoListContainer = document.getElementById('comparativoListContainer');
+
+    // Vista Rápida de PDF
+    els.modalPdfPreview = document.getElementById('modalPdfPreview');
+    els.pdfPreviewTitle = document.getElementById('pdfPreviewTitle');
+    els.pdfPreviewLoading = document.getElementById('pdfPreviewLoading');
+    els.pdfPreviewFrame = document.getElementById('pdfPreviewFrame');
+    els.btnOpenPdfFullTab = document.getElementById('btnOpenPdfFullTab');
+    els.btnClosePdfPreview = document.getElementById('btnClosePdfPreview');
   }
 
   function bindEvents() {
@@ -679,14 +725,63 @@
     els.btnOpenExtraItem.addEventListener('click', openExtraItemModal);
     els.formItemExtra.addEventListener('submit', handleAddExtraItemSubmit);
 
+    els.btnOpenComparativo.addEventListener('click', openComparativoModal);
+    els.selectComparativoInv.addEventListener('change', function () {
+      loadAndRenderComparativo(els.selectComparativoInv.value);
+    });
+    els.comparativoFilterPills.addEventListener('click', function (e) {
+      const btn = e.target.closest('[data-comp-filter]');
+      if (!btn) return;
+      state.comparativoFilter = btn.dataset.compFilter;
+      els.comparativoFilterPills.querySelectorAll('[data-comp-filter]').forEach(function (b) {
+        b.classList.toggle('active', b.dataset.compFilter === state.comparativoFilter);
+      });
+      renderComparativoItemsList();
+    });
+    els.inputSearchComparativo.addEventListener('input', function () {
+      state.comparativoQuery = els.inputSearchComparativo.value;
+      renderComparativoItemsList();
+    });
+
+    // Gestión interactiva de fotos (previsualización y eliminación en ficha de ítem y galería general)
+    els.detailItemPhotosList.addEventListener('click', handlePhotoChipActionClick);
+    els.generalPhotosGallery.addEventListener('click', handlePhotoChipActionClick);
+    els.btnClosePhotoViewer.addEventListener('click', closePhotoViewerModal);
+    els.btnClosePhotoViewerFooter.addEventListener('click', closePhotoViewerModal);
+    els.btnDeleteCurrentPhoto.addEventListener('click', function () {
+      if (state.viewingFoto) confirmAndDeletePhoto(state.viewingFoto);
+    });
+
+    // Generación y Vista Rápida de PDFs
     els.btnGenPdfTabla.addEventListener('click', handleGeneratePdfTablaClick);
     els.btnGenPdfFotos.addEventListener('click', handleGeneratePdfFotosClick);
+    els.btnQuickViewPdfTabla.addEventListener('click', function () {
+      handleQuickViewExistingPdf('TABLA');
+    });
+    els.btnQuickViewPdfFotos.addEventListener('click', function () {
+      handleQuickViewExistingPdf('FOTOS');
+    });
+    els.btnOpenPdfFullTab.addEventListener('click', function () {
+      if (state.currentPdfBlobUrl) {
+        window.open(state.currentPdfBlobUrl, '_blank');
+      }
+    });
+    els.btnClosePdfPreview.addEventListener('click', closePdfPreviewModal);
+
     els.btnFinalizeInv.addEventListener('click', handleFinalizeInventoryClick);
 
     document.querySelectorAll('[data-close]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         const targetModal = btn.dataset.close;
         if (targetModal === 'modalItemDetail') resolveFormulaInCantidadInput();
+        if (targetModal === 'modalPhotoViewer') {
+          closePhotoViewerModal();
+          return;
+        }
+        if (targetModal === 'modalPdfPreview') {
+          closePdfPreviewModal();
+          return;
+        }
         closeModal(targetModal);
         if (targetModal === 'modalItemDetail') flushSyncNow();
       });
@@ -695,6 +790,14 @@
     document.querySelectorAll('.modal-overlay').forEach(function (overlay) {
       overlay.addEventListener('click', function (e) {
         if (e.target === overlay) {
+          if (overlay.id === 'modalPhotoViewer') {
+            closePhotoViewerModal();
+            return;
+          }
+          if (overlay.id === 'modalPdfPreview') {
+            closePdfPreviewModal();
+            return;
+          }
           if (overlay.id === 'modalItemDetail') resolveFormulaInCantidadInput();
           overlay.classList.add('hidden');
           if (overlay.id === 'modalItemDetail') flushSyncNow();
@@ -1274,8 +1377,28 @@
     }
   }
 
+  function formatCounterShortName(nombre) {
+    const clean = String(nombre || '').trim();
+    if (!clean) return '';
+    const parts = clean.split(/\s+/).filter(Boolean);
+    if (parts.length === 1) return parts[0];
+    return parts[0] + ' ' + parts[1].charAt(0).toUpperCase() + '.';
+  }
+
   function markItemChanged(item) {
     if (!state.activeInventario || isReadOnly() || !item) return;
+
+    const sess = Api.getSession();
+    if (item.estadoItem === 'PENDIENTE') {
+      item.actualizadoPor = '';
+    } else if (sess && sess.nombre) {
+      item.actualizadoPor = sess.nombre;
+    }
+
+    refreshSingleItemDom(item);
+    if (!els.modalItemDetail.classList.contains('hidden') && String(state.detailFilaIdx) === String(item.filaIdx)) {
+      syncDetailCounterBadge(item);
+    }
 
     state.localRevCounter++;
     const key = String(item.filaIdx);
@@ -1503,6 +1626,17 @@
     els.btnGenPdfTabla.classList.toggle('hidden', readOnly);
     els.btnGenPdfFotos.classList.toggle('hidden', readOnly);
     els.btnFinalizeInv.classList.toggle('hidden', readOnly);
+
+    const hasPdfTabla = Boolean(inv.pdfUrl);
+    const hasPdfFotos = Boolean(inv.pdfFotosUrl);
+
+    els.btnQuickViewPdfTabla.classList.toggle('hidden', !hasPdfTabla);
+    els.lblQuickViewPdfTabla.classList.toggle('hidden', !readOnly);
+    els.btnQuickViewPdfTabla.classList.toggle('btn-eye-only', !readOnly);
+
+    els.btnQuickViewPdfFotos.classList.toggle('hidden', !hasPdfFotos);
+    els.lblQuickViewPdfFotos.classList.toggle('hidden', !readOnly);
+    els.btnQuickViewPdfFotos.classList.toggle('btn-eye-only', !readOnly);
 
     if (readOnly) {
       setSyncPillState('Finalizado · Solo lectura', 'readonly');
@@ -2095,12 +2229,15 @@
     const dispStr = formatNumber(it.disponible) + ' ' + it.un;
     const expInfo = getItemExpiryInfo(it);
     const expiredSuffix = expInfo ? (' · ' + expInfo.fullText) : '';
+    const counterSuffix = (it.estadoItem !== 'PENDIENTE' && it.actualizadoPor)
+      ? (' · Contó: ' + it.actualizadoPor)
+      : '';
 
     if (it.noContable || it.estadoItem === 'NO_CONTABLE') {
       return {
         text: 'No contable',
         cls: missing ? 'st-alert' : 'st-nc',
-        statusNote: (missing ? 'Falta requisito obligatorio' : (it.observacion || 'No contable')) + expiredSuffix
+        statusNote: (missing ? 'Falta requisito obligatorio' : (it.observacion || 'No contable')) + expiredSuffix + counterSuffix
       };
     }
 
@@ -2108,7 +2245,7 @@
       return {
         text: '✔ ' + dispStr,
         cls: missing ? 'st-alert' : 'st-ok',
-        statusNote: (missing === 'FECHA_VENC' ? 'Selecciona fecha de vencimiento' : (it.observacion || 'Conforme')) + expiredSuffix
+        statusNote: (missing === 'FECHA_VENC' ? 'Selecciona fecha de vencimiento' : (it.observacion || 'Conforme')) + expiredSuffix + counterSuffix
       };
     }
 
@@ -2121,7 +2258,7 @@
       return {
         text: cantStr + ' / ' + dispStr,
         cls: missing ? 'st-alert' : 'st-diff',
-        statusNote: (missing ? ('Falta dato (' + difLabel + ')') : (difLabel + (it.observacion ? ' · ' + it.observacion : ''))) + expiredSuffix
+        statusNote: (missing ? ('Falta dato (' + difLabel + ')') : (difLabel + (it.observacion ? ' · ' + it.observacion : ''))) + expiredSuffix + counterSuffix
       };
     }
 
@@ -2167,6 +2304,12 @@
       const expDot = expInfo
         ? '<span class="exp-mini-tag ' + (expInfo.type === 'soon' ? 'soon' : (expInfo.type === 'ok' ? 'ok' : '')) + '">' + escapeHtml(expInfo.shortTag) + '</span>'
         : '';
+      const shortCounter = (it.estadoItem !== 'PENDIENTE' && it.actualizadoPor)
+        ? formatCounterShortName(it.actualizadoPor)
+        : '';
+      const counterDot = shortCounter
+        ? '<span class="counted-by-mini" title="Último conteo por ' + escapeHtml(it.actualizadoPor) + '">· ' + escapeHtml(shortCounter) + '</span>'
+        : '';
 
       if (letter !== lastLetterMobile) {
         lastLetterMobile = letter;
@@ -2181,6 +2324,7 @@
               '<span class="mono-code">' + escapeHtml(it.codigo) + '</span>' +
               (it.etapa ? '<span class="mini-stage">' + escapeHtml(it.etapa) + '</span>' : '') +
               expDot +
+              counterDot +
             '</div>' +
           '</div>' +
           '<div class="item-card-right">' +
@@ -2275,10 +2419,20 @@
       if (sub) {
         const existingExp = sub.querySelector('.exp-mini-tag');
         if (existingExp) existingExp.remove();
+        const existingCounter = sub.querySelector('.counted-by-mini');
+        if (existingCounter) existingCounter.remove();
+
         const expInfo = getItemExpiryInfo(item);
         if (expInfo) {
           const cls = expInfo.type === 'soon' ? 'soon' : (expInfo.type === 'ok' ? 'ok' : '');
           sub.insertAdjacentHTML('beforeend', '<span class="exp-mini-tag ' + cls + '">' + escapeHtml(expInfo.shortTag) + '</span>');
+        }
+        if (item.estadoItem !== 'PENDIENTE' && item.actualizadoPor) {
+          const shortCounter = formatCounterShortName(item.actualizadoPor);
+          sub.insertAdjacentHTML(
+            'beforeend',
+            '<span class="counted-by-mini" title="Último conteo por ' + escapeHtml(item.actualizadoPor) + '">· ' + escapeHtml(shortCounter) + '</span>'
+          );
         }
       }
     }
@@ -2349,8 +2503,20 @@
     els.detailCheckVencimiento.checked = Boolean(item.tieneVencimiento);
     els.detailInputVencimiento.value = item.fechaVencimiento || '';
 
+    syncDetailCounterBadge(item);
     syncDetailControlsVisual(item);
     renderDetailItemPhotos(item);
+  }
+
+  function syncDetailCounterBadge(item) {
+    if (!els.detailCountedByBadge) return;
+    if (item && item.estadoItem !== 'PENDIENTE' && item.actualizadoPor) {
+      els.detailCountedByBadge.textContent = 'Último conteo: ' + item.actualizadoPor;
+      els.detailCountedByBadge.classList.remove('hidden');
+    } else {
+      els.detailCountedByBadge.textContent = '';
+      els.detailCountedByBadge.classList.add('hidden');
+    }
   }
 
   function setDetailMode(mode) {
@@ -2633,21 +2799,50 @@
     }
   }
 
-  function renderDetailItemPhotos(item) {
-    const itemPhotos = state.activeFotos.filter(function (f) {
-      return f.codigoItem === item.codigo && (!f.etapa || f.etapa === item.etapa);
+  function getPhotosForItem(item) {
+    const cod = String((item && item.codigo) || '').trim();
+    if (!cod) return [];
+    const et = String(item.etapa || '').trim();
+    return state.activeFotos.filter(function (f) {
+      const fCod = String(f.codigoItem || '').trim();
+      const fEt = String(f.etapa || '').trim();
+      return fCod === cod && (!fEt || !et || fEt === et);
     });
-    const totalCount = Math.max(Number(item.fotosCount || 0), itemPhotos.length);
+  }
 
-    if (totalCount === 0) {
-      els.detailItemPhotosList.innerHTML = '';
+  function renderDetailItemPhotos(item) {
+    const itemPhotos = getPhotosForItem(item);
+    const ro = isReadOnly();
+
+    if (itemPhotos.length === 0) {
+      const countFallback = Number(item.fotosCount || 0);
+      if (countFallback === 0) {
+        els.detailItemPhotosList.innerHTML = '';
+        return;
+      }
+      const fallbackChips = [];
+      for (let i = 0; i < countFallback; i++) {
+        fallbackChips.push('<span class="photo-chip">Foto ' + (i + 1) + ' en Drive</span>');
+      }
+      els.detailItemPhotosList.innerHTML = fallbackChips.join('');
       return;
     }
-    const chips = [];
-    for (let i = 0; i < totalCount; i++) {
-      chips.push('<span class="photo-chip">Foto ' + (i + 1) + ' en Drive</span>');
-    }
-    els.detailItemPhotosList.innerHTML = chips.join('');
+
+    els.detailItemPhotosList.innerHTML = itemPhotos.map(function (f, idx) {
+      const label = (f.queuedOffline || String(f.idFoto || '').indexOf('TEMP-') === 0)
+        ? ('En cola ' + (idx + 1))
+        : ('Foto ' + (idx + 1));
+      const delBtn = ro
+        ? ''
+        : '<button type="button" class="photo-chip-del" data-del-foto="' + escapeHtml(f.idFoto) + '" title="Eliminar fotografía">&times;</button>';
+
+      return '<span class="photo-chip-interactive">' +
+        '<button type="button" class="photo-chip-view" data-view-foto="' + escapeHtml(f.idFoto) + '" title="Previsualizar fotografía">' +
+          '<span>👁 ' + escapeHtml(label) + '</span>' +
+        '</button>' +
+        delBtn +
+      '</span>';
+    }).join('');
   }
 
   async function sendBase64GeneralPhoto(base64Data) {
@@ -2698,17 +2893,470 @@
       return;
     }
 
+    const ro = isReadOnly();
     els.generalPhotosGallery.innerHTML = state.activeFotos.slice().reverse().map(function (f) {
-      return '<div class="item-card glass-card" style="padding:10px 12px;cursor:default;">' +
-        '<div class="item-card-main">' +
-          '<p class="item-card-desc">' + escapeHtml(f.descripcionFoto || f.nombreArchivo) + '</p>' +
+      const cod = String(f.codigoItem || '').trim();
+      const matchedItem = cod
+        ? state.activeItems.find(function (it) {
+            return String(it.codigo || '').trim() === cod && (!f.etapa || !it.etapa || it.etapa === f.etapa);
+          })
+        : null;
+      const titleText = cod
+        ? (cod + (matchedItem ? (' · ' + matchedItem.descripcion) : ''))
+        : (f.descripcionFoto && f.descripcionFoto !== 'Vista general' ? f.descripcionFoto : 'Fotografía general');
+      const subLabel = cod ? 'Producto' : 'General';
+      const delBtn = ro
+        ? ''
+        : '<button type="button" class="btn-danger-glass btn-danger-mini" data-del-foto="' + escapeHtml(f.idFoto) + '">Eliminar</button>';
+
+      return '<div class="photo-history-card glass-card">' +
+        '<div class="item-card-main" style="cursor:pointer;" data-view-foto="' + escapeHtml(f.idFoto) + '">' +
+          '<p class="item-card-desc">' + escapeHtml(titleText) + '</p>' +
           '<div class="item-card-sub">' +
-            '<span>' + escapeHtml(f.codigoItem ? ('Producto ' + f.codigoItem) : 'General') + '</span>' +
+            '<span>' + escapeHtml(subLabel) + '</span>' +
             (f.etapa ? '<span class="mini-stage">' + escapeHtml(f.etapa) + '</span>' : '') +
+            (f.responsable ? '<span class="counted-by-mini">· ' + escapeHtml(formatCounterShortName(f.responsable)) + '</span>' : '') +
+          '</div>' +
+        '</div>' +
+        '<div class="photo-history-actions">' +
+          '<button type="button" class="btn-glass btn-compact" data-view-foto="' + escapeHtml(f.idFoto) + '">Ver</button>' +
+          delBtn +
+        '</div>' +
+      '</div>';
+    }).join('');
+  }
+
+  function handlePhotoChipActionClick(e) {
+    const delBtn = e.target.closest('[data-del-foto]');
+    if (delBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const fDel = state.activeFotos.find(function (x) { return String(x.idFoto) === String(delBtn.dataset.delFoto); });
+      if (fDel) confirmAndDeletePhoto(fDel);
+      return;
+    }
+
+    const viewBtn = e.target.closest('[data-view-foto]');
+    if (viewBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const fView = state.activeFotos.find(function (x) { return String(x.idFoto) === String(viewBtn.dataset.viewFoto); });
+      if (fView) openPhotoViewerModal(fView);
+    }
+  }
+
+  async function openPhotoViewerModal(foto) {
+    if (!foto) return;
+    haptic(10);
+    state.viewingFoto = foto;
+
+    const cod = String(foto.codigoItem || '').trim();
+    const matchedItem = cod
+      ? state.activeItems.find(function (it) {
+          return String(it.codigo || '').trim() === cod && (!foto.etapa || !it.etapa || it.etapa === foto.etapa);
+        })
+      : null;
+
+    els.photoViewerTitle.textContent = cod
+      ? ('Producto ' + cod)
+      : 'Fotografía General';
+
+    const metaParts = [];
+    if (matchedItem && matchedItem.descripcion) metaParts.push(matchedItem.descripcion);
+    else if (!cod && foto.descripcionFoto && foto.descripcionFoto !== 'Vista general') metaParts.push(foto.descripcionFoto);
+    if (foto.responsable) metaParts.push('Tomada por ' + foto.responsable);
+    if (foto.fechaHora) metaParts.push(foto.fechaHora);
+    els.photoViewerMeta.textContent = metaParts.join(' · ');
+
+    els.btnDeleteCurrentPhoto.classList.toggle('hidden', isReadOnly());
+    els.btnDeleteCurrentPhoto.disabled = false;
+
+    els.photoViewerImg.removeAttribute('src');
+    els.photoViewerImg.classList.add('hidden');
+    els.photoViewerLoading.textContent = 'Cargando fotografía...';
+    els.photoViewerLoading.classList.remove('hidden');
+
+    openModal('modalPhotoViewer');
+
+    try {
+      const res = await Api.getFotoPreview(foto);
+      if (!state.viewingFoto || state.viewingFoto.idFoto !== foto.idFoto) return;
+      els.photoViewerImg.src = 'data:' + (res.mimeType || 'image/jpeg') + ';base64,' + res.base64Data;
+      els.photoViewerLoading.classList.add('hidden');
+      els.photoViewerImg.classList.remove('hidden');
+    } catch (err) {
+      if (!state.viewingFoto || state.viewingFoto.idFoto !== foto.idFoto) return;
+      els.photoViewerLoading.textContent = err.message || 'No se pudo previsualizar la fotografía.';
+    }
+  }
+
+  function closePhotoViewerModal() {
+    state.viewingFoto = null;
+    if (els.photoViewerImg) {
+      els.photoViewerImg.removeAttribute('src');
+      els.photoViewerImg.classList.add('hidden');
+    }
+    closeModal('modalPhotoViewer');
+  }
+
+  async function confirmAndDeletePhoto(foto) {
+    if (!foto || !state.activeInventario || isReadOnly()) return;
+    const isOfflineTemp = String(foto.idFoto || '').indexOf('TEMP-') === 0;
+    if (!isOfflineTemp && navigator.onLine === false) {
+      showToast('Necesitas conexión a internet para eliminar una fotografía guardada en Google Drive.', 'error');
+      return;
+    }
+
+    const ok = confirm('¿Eliminar esta fotografía del inventario y de Google Drive?');
+    if (!ok) return;
+
+    try {
+      if (els.btnDeleteCurrentPhoto) els.btnDeleteCurrentPhoto.disabled = true;
+
+      const res = await Api.deleteFoto({
+        idInventario: state.activeInventario.idInventario,
+        idFoto: foto.idFoto,
+        driveFileId: foto.driveFileId || ''
+      });
+
+      haptic(14);
+      const offlineRemaining = state.activeFotos.filter(function (f) {
+        return String(f.idFoto || '').indexOf('TEMP-') === 0 && f.idFoto !== foto.idFoto;
+      });
+
+      if (Array.isArray(res.fotos)) {
+        state.activeFotos = res.fotos.concat(offlineRemaining);
+      } else {
+        state.activeFotos = state.activeFotos.filter(function (f) { return f.idFoto !== foto.idFoto; });
+      }
+
+      els.generalPhotosCount.textContent = String(state.activeFotos.length);
+
+      const cod = String(foto.codigoItem || '').trim();
+      if (cod) {
+        state.activeItems.forEach(function (it) {
+          if (String(it.codigo || '').trim() === cod && (!foto.etapa || !it.etapa || it.etapa === foto.etapa)) {
+            it.fotosCount = getPhotosForItem(it).length;
+            const k = String(it.filaIdx);
+            if (state.dirtyMap[k]) {
+              state.dirtyMap[k].item.fotosCount = it.fotosCount;
+              Api.savePendingDeltaItem(state.activeInventario.idInventario, state.dirtyMap[k].item);
+            }
+            refreshSingleItemDom(it);
+            if (!els.modalItemDetail.classList.contains('hidden') && String(state.detailFilaIdx) === k) {
+              renderDetailItemPhotos(it);
+              syncDetailControlsVisual(it);
+            }
+          }
+        });
+      }
+
+      if (!els.modalFotosGeneral.classList.contains('hidden')) {
+        renderGeneralPhotosList();
+      }
+      if (state.viewingFoto && state.viewingFoto.idFoto === foto.idFoto) {
+        closePhotoViewerModal();
+      }
+
+      showToast('Fotografía eliminada.', 'success');
+    } catch (err) {
+      showToast('No se pudo eliminar la foto: ' + err.message, 'error');
+    } finally {
+      if (els.btnDeleteCurrentPhoto) els.btnDeleteCurrentPhoto.disabled = false;
+    }
+  }
+
+  // =========================================================
+  // COMPARATIVO CONTRA INVENTARIO ANTERIOR (BOTÓN INDEPENDIENTE)
+  // =========================================================
+  function getPreviousInventoriesForActiveProject() {
+    const active = state.activeInventario;
+    if (!active) return [];
+    const activeNameNorm = String(active.nombreProyecto || '').trim().toLowerCase();
+
+    const sameProj = state.inventarios.filter(function (inv) {
+      if (inv.idInventario === active.idInventario) return false;
+      if (active.idProyecto && inv.idProyecto && inv.idProyecto === active.idProyecto) return true;
+      return String(inv.nombreProyecto || '').trim().toLowerCase() === activeNameNorm;
+    });
+
+    sameProj.sort(function (a, b) {
+      const aPrior = String(a.fechaInventario || '') <= String(active.fechaInventario || '') ? 1 : 0;
+      const bPrior = String(b.fechaInventario || '') <= String(active.fechaInventario || '') ? 1 : 0;
+      if (aPrior !== bPrior) return bPrior - aPrior;
+      const cmpDate = String(b.fechaInventario || '').localeCompare(String(a.fechaInventario || ''));
+      if (cmpDate !== 0) return cmpDate;
+      return String(b.idInventario || '').localeCompare(String(a.idInventario || ''));
+    });
+
+    return sameProj;
+  }
+
+  async function openComparativoModal() {
+    if (!state.activeInventario) return;
+    haptic(10);
+
+    const candidates = getPreviousInventoriesForActiveProject();
+    openModal('modalComparativo');
+
+    if (candidates.length === 0) {
+      els.comparativoControlsWrap.classList.add('hidden');
+      els.comparativoListContainer.innerHTML =
+        '<div class="empty-state glass-card">Este es el primer inventario registrado para este proyecto. Aún no existe un inventario anterior para comparar.</div>';
+      return;
+    }
+
+    els.comparativoControlsWrap.classList.remove('hidden');
+    state.comparativoFilter = 'NOVEDAD';
+    state.comparativoQuery = '';
+    els.inputSearchComparativo.value = '';
+    els.comparativoFilterPills.querySelectorAll('[data-comp-filter]').forEach(function (b) {
+      b.classList.toggle('active', b.dataset.compFilter === 'NOVEDAD');
+    });
+
+    els.selectComparativoInv.innerHTML = candidates.map(function (inv) {
+      const label = formatDateDdMmYyyy(inv.fechaInventario) + ' · ' + (inv.estado === 'Finalizado' ? 'Finalizado' : 'En curso');
+      return '<option value="' + escapeHtml(inv.idInventario) + '">' + escapeHtml(label) + '</option>';
+    }).join('');
+
+    const targetPrevId = candidates[0].idInventario;
+    els.selectComparativoInv.value = targetPrevId;
+    await loadAndRenderComparativo(targetPrevId);
+  }
+
+  async function loadAndRenderComparativo(prevInvId) {
+    if (!prevInvId) return;
+    els.comparativoListContainer.innerHTML = buildSkeletonHtml(4);
+    els.comparativoKpis.innerHTML = '';
+
+    try {
+      let prevData = state.comparativoCache[prevInvId];
+      if (!prevData) {
+        prevData = await Api.getInventario(prevInvId);
+        state.comparativoCache[prevInvId] = prevData;
+      }
+      state.comparativoPrevInv = prevData.inventario;
+      state.comparativoPrevItems = (prevData.items || []).filter(function (it) { return !it.excluido; });
+      renderComparativoItemsList();
+    } catch (err) {
+      els.comparativoListContainer.innerHTML =
+        '<div class="empty-state glass-card">No fue posible cargar el inventario anterior: ' + escapeHtml(err.message) + '</div>';
+    }
+  }
+
+  function formatComparativoItemSummary(it) {
+    if (!it) return { main: 'No existía en ese corte', obs: '' };
+    const un = it.un ? (' ' + it.un) : '';
+
+    if (it.noContable || it.estadoItem === 'NO_CONTABLE') {
+      return { main: 'No contable', obs: it.observacion || '' };
+    }
+    if (it.estadoItem === 'CONFORME' || it.conforme) {
+      return { main: 'Conforme (' + formatNumber(it.disponible) + un + ')', obs: it.observacion || '' };
+    }
+    if (it.estadoItem === 'DIFERENCIA') {
+      const d = (it.diferencia !== '' && it.diferencia !== null && it.diferencia !== undefined)
+        ? Number(it.diferencia)
+        : (Number(it.cantidad || 0) - Number(it.disponible || 0));
+      const difTxt = d < 0
+        ? (formatNumber(Math.abs(d)) + ' Faltante(s)')
+        : (formatNumber(d) + ' Sobrante(s)');
+      return {
+        main: formatNumber(it.cantidad) + ' de ' + formatNumber(it.disponible) + un + ' · ' + difTxt,
+        obs: it.observacion || ''
+      };
+    }
+    return { main: 'Pendiente (Disp: ' + formatNumber(it.disponible) + un + ')', obs: it.observacion || '' };
+  }
+
+  function renderComparativoItemsList() {
+    const prevByStageCod = {};
+    const prevByCod = {};
+
+    state.comparativoPrevItems.forEach(function (pIt) {
+      const cod = String(pIt.codigo || '').trim();
+      const et = String(pIt.etapa || '').trim();
+      if (!cod) return;
+      prevByStageCod[et + '||' + cod] = pIt;
+      if (!prevByCod[cod]) prevByCod[cod] = pIt;
+    });
+
+    const activeValid = state.activeItems.filter(function (it) { return !it.excluido; });
+    let totalRecurrentes = 0;
+    let totalAntDif = 0;
+    let totalActDif = 0;
+
+    const rows = activeValid.map(function (curr) {
+      const cod = String(curr.codigo || '').trim();
+      const et = String(curr.etapa || '').trim();
+      const prev = prevByStageCod[et + '||' + cod] || prevByCod[cod] || null;
+
+      const prevHasDiff = Boolean(prev && (prev.estadoItem === 'DIFERENCIA' || prev.estadoItem === 'NO_CONTABLE' || prev.noContable));
+      const currHasDiff = Boolean(curr.estadoItem === 'DIFERENCIA' || curr.estadoItem === 'NO_CONTABLE' || curr.noContable);
+      const isRecurrent = Boolean(prev && prev.estadoItem === 'DIFERENCIA' && curr.estadoItem === 'DIFERENCIA');
+
+      if (isRecurrent) totalRecurrentes++;
+      if (prevHasDiff) totalAntDif++;
+      if (currHasDiff) totalActDif++;
+
+      return {
+        curr: curr,
+        prev: prev,
+        prevHasDiff: prevHasDiff,
+        currHasDiff: currHasDiff,
+        isRecurrent: isRecurrent
+      };
+    });
+
+    els.comparativoKpis.innerHTML =
+      '<span class="comp-kpi-pill ' + (totalRecurrentes > 0 ? 'alert' : '') + '">Recurrentes: ' + totalRecurrentes + '</span>' +
+      '<span class="comp-kpi-pill ' + (totalAntDif > 0 ? 'warn' : '') + '">Con novedad anterior: ' + totalAntDif + '</span>' +
+      '<span class="comp-kpi-pill">Con novedad actual: ' + totalActDif + '</span>';
+
+    const q = state.comparativoQuery.trim().toLowerCase();
+    const filter = state.comparativoFilter;
+
+    const filteredRows = rows
+      .filter(function (r) {
+        if (filter === 'RECURRENTE' && !r.isRecurrent) return false;
+        if (filter === 'ANT_DIF' && !r.prevHasDiff) return false;
+        if (filter === 'ACT_DIF' && !r.currHasDiff) return false;
+        if (filter === 'NOVEDAD' && !r.prevHasDiff && !r.currHasDiff) return false;
+
+        if (q) {
+          const c = String(r.curr.codigo || '').toLowerCase();
+          const d = String(r.curr.descripcion || '').toLowerCase();
+          if (c.indexOf(q) < 0 && d.indexOf(q) < 0) return false;
+        }
+        return true;
+      })
+      .sort(function (a, b) {
+        if (a.isRecurrent !== b.isRecurrent) return a.isRecurrent ? -1 : 1;
+        return String(a.curr.descripcion || '').localeCompare(String(b.curr.descripcion || ''), 'es', {
+          sensitivity: 'base',
+          numeric: true
+        });
+      });
+
+    if (filteredRows.length === 0) {
+      els.comparativoListContainer.innerHTML =
+        '<div class="empty-state glass-card">No hay ítems que coincidan con este filtro comparativo.</div>';
+      return;
+    }
+
+    const prevDateLabel = state.comparativoPrevInv ? formatDateDdMmYyyy(state.comparativoPrevInv.fechaInventario) : 'Anterior';
+    const currDateLabel = state.activeInventario ? formatDateDdMmYyyy(state.activeInventario.fechaInventario) : 'Actual';
+
+    els.comparativoListContainer.innerHTML = filteredRows.map(function (r) {
+      const prevSum = formatComparativoItemSummary(r.prev);
+      const currSum = formatComparativoItemSummary(r.curr);
+
+      let badgeHtml = '<span class="comp-badge clean">Sin diferencia</span>';
+      if (r.isRecurrent) {
+        badgeHtml = '<span class="comp-badge recurrent">Diferencia recurrente</span>';
+      } else if (r.prevHasDiff && !r.currHasDiff) {
+        badgeHtml = '<span class="comp-badge prev-diff">Novedad en anterior</span>';
+      } else if (r.currHasDiff) {
+        badgeHtml = '<span class="comp-badge curr-diff">Novedad actual</span>';
+      }
+
+      return '<div class="comp-item-card">' +
+        '<div class="comp-item-head">' +
+          '<div class="comp-item-title">' +
+            '<span class="mono-code">' + escapeHtml(r.curr.codigo) + '</span> · ' +
+            escapeHtml(r.curr.descripcion) +
+            (r.curr.etapa ? ' <span class="mini-stage">' + escapeHtml(r.curr.etapa) + '</span>' : '') +
+          '</div>' +
+          badgeHtml +
+        '</div>' +
+        '<div class="comp-cols">' +
+          '<div class="comp-col-box">' +
+            '<span class="comp-col-label">Anterior (' + escapeHtml(prevDateLabel) + ')</span>' +
+            '<span class="comp-col-val">' + escapeHtml(prevSum.main) + '</span>' +
+            (prevSum.obs ? '<span class="comp-col-obs">' + escapeHtml(prevSum.obs) + '</span>' : '') +
+          '</div>' +
+          '<div class="comp-col-box">' +
+            '<span class="comp-col-label">Actual (' + escapeHtml(currDateLabel) + ')</span>' +
+            '<span class="comp-col-val">' + escapeHtml(currSum.main) + '</span>' +
+            (currSum.obs ? '<span class="comp-col-obs">' + escapeHtml(currSum.obs) + '</span>' : '') +
           '</div>' +
         '</div>' +
       '</div>';
     }).join('');
+  }
+
+  // =========================================================
+  // VISTA RÁPIDA EN MEMORIA DEL PDF GENERADO
+  // =========================================================
+  function revokeCurrentPdfBlobUrl() {
+    if (state.currentPdfBlobUrl) {
+      try { URL.revokeObjectURL(state.currentPdfBlobUrl); } catch (e) { /* ignore */ }
+      state.currentPdfBlobUrl = null;
+    }
+    if (els.pdfPreviewFrame) {
+      els.pdfPreviewFrame.removeAttribute('src');
+      els.pdfPreviewFrame.classList.add('hidden');
+    }
+    if (els.btnOpenPdfFullTab) {
+      els.btnOpenPdfFullTab.classList.add('hidden');
+    }
+  }
+
+  function closePdfPreviewModal() {
+    revokeCurrentPdfBlobUrl();
+    closeModal('modalPdfPreview');
+  }
+
+  function base64ToPdfBlobUrl(base64Str) {
+    const clean = base64Str.indexOf(',') >= 0 ? base64Str.split(',')[1] : base64Str;
+    const bin = atob(clean);
+    const len = bin.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    const blob = new Blob([bytes], { type: 'application/pdf' });
+    return URL.createObjectURL(blob);
+  }
+
+  function showPdfPreviewFromBase64(titleText, pdfBase64) {
+    revokeCurrentPdfBlobUrl();
+    els.pdfPreviewTitle.textContent = titleText || 'Vista Rápida PDF';
+    els.pdfPreviewLoading.classList.add('hidden');
+
+    const blobUrl = base64ToPdfBlobUrl(pdfBase64);
+    state.currentPdfBlobUrl = blobUrl;
+
+    els.pdfPreviewFrame.src = blobUrl + '#toolbar=1&navpanes=0&view=FitH';
+    els.pdfPreviewFrame.classList.remove('hidden');
+    els.btnOpenPdfFullTab.classList.remove('hidden');
+
+    openModal('modalPdfPreview');
+  }
+
+  async function handleQuickViewExistingPdf(tipo) {
+    if (!state.activeInventario) return;
+    if (navigator.onLine === false) {
+      showToast('Necesitas conexión a internet para abrir la vista rápida del PDF.', 'error');
+      return;
+    }
+
+    haptic(10);
+    revokeCurrentPdfBlobUrl();
+    els.pdfPreviewTitle.textContent = tipo === 'FOTOS'
+      ? 'Vista Rápida · Registro Fotográfico'
+      : 'Vista Rápida · Inventario';
+    els.pdfPreviewLoading.textContent = 'Cargando vista rápida del PDF...';
+    els.pdfPreviewLoading.classList.remove('hidden');
+    openModal('modalPdfPreview');
+
+    try {
+      const res = await Api.getPdfPreview(state.activeInventario.idInventario, tipo);
+      if (els.modalPdfPreview.classList.contains('hidden')) return;
+      showPdfPreviewFromBase64(els.pdfPreviewTitle.textContent, res.pdfBase64);
+    } catch (err) {
+      els.pdfPreviewLoading.textContent = err.message || 'No se pudo cargar el PDF.';
+    }
   }
 
   // =========================================================
@@ -2805,14 +3453,25 @@
       setSyncPillState('Generando PDF Tabla...', 'syncing');
 
       const remainingChanges = Object.keys(state.dirtyMap).map(function (k) { return state.dirtyMap[k].item; });
-      await Api.generarPdfTabla({
+      const res = await Api.generarPdfTabla({
         idInventario: state.activeInventario.idInventario,
         changes: remainingChanges
       });
 
       state.dirtyMap = {};
+      if (res.pdfUrl) {
+        state.activeInventario.pdfUrl = res.pdfUrl;
+        const homeInv = state.inventarios.find(function (i) { return i.idInventario === state.activeInventario.idInventario; });
+        if (homeInv) homeInv.pdfUrl = res.pdfUrl;
+        renderConteoHeader();
+      }
+
       setSyncPillState('PDF Tabla en Drive', '');
-      showToast('PDF de la Tabla actualizado en Drive. Puedes revisarlo y seguir corrigiendo si lo necesitas.', 'success');
+      showToast('PDF de la Tabla generado. Mostrando vista rápida.', 'success');
+
+      if (res.pdfBase64) {
+        showPdfPreviewFromBase64('Vista Rápida · Inventario', res.pdfBase64);
+      }
     } catch (err) {
       setSyncPillState('Error PDF', 'error');
       showToast(err.message, 'error');
@@ -2844,13 +3503,24 @@
       setSyncPillState('Generando PDF Fotos...', 'syncing');
 
       const remainingChanges = Object.keys(state.dirtyMap).map(function (k) { return state.dirtyMap[k].item; });
-      await Api.generarPdfFotos({
+      const res = await Api.generarPdfFotos({
         idInventario: state.activeInventario.idInventario,
         changes: remainingChanges
       });
 
+      if (res.pdfFotosUrl) {
+        state.activeInventario.pdfFotosUrl = res.pdfFotosUrl;
+        const homeInv = state.inventarios.find(function (i) { return i.idInventario === state.activeInventario.idInventario; });
+        if (homeInv) homeInv.pdfFotosUrl = res.pdfFotosUrl;
+        renderConteoHeader();
+      }
+
       setSyncPillState('PDF Fotos en Drive', '');
-      showToast('Informe PDF de Registro Fotográfico actualizado en Google Drive.', 'success');
+      showToast('PDF de Registro Fotográfico generado. Mostrando vista rápida.', 'success');
+
+      if (res.pdfBase64) {
+        showPdfPreviewFromBase64('Vista Rápida · Registro Fotográfico', res.pdfBase64);
+      }
     } catch (err) {
       setSyncPillState('Error PDF Fotos', 'error');
       showToast(err.message, 'error');

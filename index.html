@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=7" />
+  <link rel="stylesheet" href="css/styles.css?v=8" />
 </head>
 <body>
   <!-- FONDO AMBIENTAL PARA EFECTO GLASSMORPHISM -->
@@ -151,6 +151,13 @@
               <span>Familias</span>
             </button>
 
+            <button type="button" id="btnOpenComparativo" class="btn-glass btn-compact" title="Comparar contra el inventario anterior del proyecto">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>
+              </svg>
+              <span>Comparativo</span>
+            </button>
+
             <button type="button" id="btnOpenGeneralPhotos" class="btn-glass btn-compact" title="Registro fotográfico">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
@@ -166,21 +173,39 @@
               <span class="hide-xs">Extra</span>
             </button>
 
-            <button type="button" id="btnGenPdfTabla" class="btn-glass btn-compact" title="Generar o actualizar PDF de la tabla en Drive">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                <polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/>
-              </svg>
-              <span>PDF Tabla</span>
-            </button>
+            <div class="pdf-btn-pair">
+              <button type="button" id="btnGenPdfTabla" class="btn-glass btn-compact" title="Generar o actualizar PDF de la tabla">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                  <polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/>
+                </svg>
+                <span>PDF Tabla</span>
+              </button>
+              <button type="button" id="btnQuickViewPdfTabla" class="btn-glass btn-compact btn-eye-only hidden" title="Vista rápida de PDF Tabla">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                  <circle cx="12" cy="12" r="3"/>
+                </svg>
+                <span id="lblQuickViewPdfTabla" class="hidden">Vista Tabla</span>
+              </button>
+            </div>
 
-            <button type="button" id="btnGenPdfFotos" class="btn-glass btn-compact" title="Generar o actualizar PDF de imágenes en Drive">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
-                <circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>
-              </svg>
-              <span>PDF Fotos</span>
-            </button>
+            <div class="pdf-btn-pair">
+              <button type="button" id="btnGenPdfFotos" class="btn-glass btn-compact" title="Generar o actualizar PDF de imágenes">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                  <circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>
+                </svg>
+                <span>PDF Fotos</span>
+              </button>
+              <button type="button" id="btnQuickViewPdfFotos" class="btn-glass btn-compact btn-eye-only hidden" title="Vista rápida de PDF Fotos">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                  <circle cx="12" cy="12" r="3"/>
+                </svg>
+                <span id="lblQuickViewPdfFotos" class="hidden">Vista Fotos</span>
+              </button>
+            </div>
 
             <button type="button" id="btnFinalizeInv" class="btn-accent btn-compact" title="Cerrar inventario definitivamente">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
@@ -367,6 +392,7 @@
         </div>
         <h2 id="detailDescripcion" class="detail-title">Descripción del ítem</h2>
         <p id="detailFamilia" class="detail-sub">Familia</p>
+        <div id="detailCountedByBadge" class="counted-by-badge hidden"></div>
       </div>
 
       <!-- Selector de estado táctil -->
@@ -727,6 +753,96 @@
   </div>
 
   <!-- ==========================================
+       MODAL 9: VISOR Y ELIMINACIÓN DE FOTOGRAFÍA
+       ========================================== -->
+  <div id="modalPhotoViewer" class="modal-overlay hidden">
+    <div class="sheet-card glass-modal-surface">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-top">
+        <div>
+          <h3 id="photoViewerTitle">Fotografía</h3>
+          <span id="photoViewerMeta" class="muted-xs"></span>
+        </div>
+        <button type="button" id="btnClosePhotoViewer" class="icon-close" aria-label="Cerrar">&times;</button>
+      </div>
+
+      <div class="photo-viewer-stage">
+        <div id="photoViewerLoading" class="photo-viewer-loading">Cargando fotografía desde Drive...</div>
+        <img id="photoViewerImg" class="photo-viewer-img hidden" alt="Vista previa de fotografía" />
+      </div>
+
+      <div class="photo-viewer-actions">
+        <button type="button" id="btnClosePhotoViewerFooter" class="btn-glass">Cerrar</button>
+        <button type="button" id="btnDeleteCurrentPhoto" class="btn-danger-glass">Eliminar foto</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==========================================
+       MODAL 10: COMPARATIVO CON INVENTARIO ANTERIOR
+       ========================================== -->
+  <div id="modalComparativo" class="modal-overlay hidden">
+    <div class="sheet-card sheet-lg glass-modal-surface">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-top">
+        <h3>Comparativo de Inventario</h3>
+        <button type="button" class="icon-close" data-close="modalComparativo" aria-label="Cerrar">&times;</button>
+      </div>
+
+      <div id="comparativoControlsWrap">
+        <div class="comparativo-top-bar">
+          <label for="selectComparativoInv">Comparar contra:</label>
+          <select id="selectComparativoInv" class="glass-input"></select>
+        </div>
+
+        <div id="comparativoKpis" class="comparativo-kpis"></div>
+
+        <div class="comparativo-filters-row">
+          <div id="comparativoFilterPills" class="pill-options">
+            <button type="button" class="pill-opt active" data-comp-filter="NOVEDAD">Con novedad</button>
+            <button type="button" class="pill-opt" data-comp-filter="RECURRENTE">Recurrentes</button>
+            <button type="button" class="pill-opt" data-comp-filter="ANT_DIF">Dif. anterior</button>
+            <button type="button" class="pill-opt" data-comp-filter="ACT_DIF">Dif. actual</button>
+            <button type="button" class="pill-opt" data-comp-filter="TODOS">Todos</button>
+          </div>
+          <input
+            type="search"
+            id="inputSearchComparativo"
+            class="glass-input comp-search-input"
+            placeholder="Buscar código o descripción..."
+            autocomplete="off"
+          />
+        </div>
+      </div>
+
+      <div id="comparativoListContainer" class="comparativo-list"></div>
+    </div>
+  </div>
+
+  <!-- ==========================================
+       MODAL 11: VISTA RÁPIDA DEL PDF GENERADO
+       ========================================== -->
+  <div id="modalPdfPreview" class="modal-overlay hidden">
+    <div class="sheet-card sheet-xl pdf-preview-sheet glass-modal-surface">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-top">
+        <h3 id="pdfPreviewTitle">Vista Rápida PDF</h3>
+        <div class="pdf-preview-top-actions">
+          <button type="button" id="btnOpenPdfFullTab" class="btn-glass btn-compact hidden" title="Ampliar en visor nativo">
+            Ampliar
+          </button>
+          <button type="button" id="btnClosePdfPreview" class="icon-close" aria-label="Cerrar">&times;</button>
+        </div>
+      </div>
+
+      <div class="pdf-preview-body">
+        <div id="pdfPreviewLoading" class="photo-viewer-loading">Cargando vista rápida del PDF...</div>
+        <iframe id="pdfPreviewFrame" class="pdf-preview-frame hidden" title="Vista rápida de PDF"></iframe>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==========================================
        PANTALLA DE ACCESO CON TECLADO PIN TÁCTIL 0-9
        ========================================== -->
   <div id="pinLockScreen" class="pin-gate-overlay">
@@ -766,10 +882,10 @@
     </div>
   </div>
 
-  <script src="js/config.js?v=7"></script>
-  <script src="js/txtParser.js?v=7"></script>
-  <script src="js/mathCalc.js?v=7"></script>
-  <script src="js/api.js?v=7"></script>
-  <script src="js/app.js?v=7"></script>
+  <script src="js/config.js?v=8"></script>
+  <script src="js/txtParser.js?v=8"></script>
+  <script src="js/mathCalc.js?v=8"></script>
+  <script src="js/api.js?v=8"></script>
+  <script src="js/app.js?v=8"></script>
 </body>
 </html>

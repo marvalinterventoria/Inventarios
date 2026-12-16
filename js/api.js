@@ -217,11 +217,19 @@
   }
 
   // =========================================================
-  // COMPRESIÓN EN MEMORIA RAM (SIN GUARDAR EN DISPOSITIVO)
+  // COMPRESIÓN ADAPTATIVA EN MEMORIA RAM (SIN GUARDAR EN DISPOSITIVO)
+  // Garantiza imágenes nítidas y livianas (~110-210 KB) para soportar decenas de fotos en LaTeX
   // =========================================================
   function compressImageFile(fileOrBlob) {
-    const maxWidth = (global.APP_CONFIG && global.APP_CONFIG.PHOTO_MAX_WIDTH) || 1600;
-    const quality = (global.APP_CONFIG && global.APP_CONFIG.PHOTO_QUALITY) || 0.8;
+    const maxDim = (global.APP_CONFIG && global.APP_CONFIG.PHOTO_MAX_WIDTH) || 1280;
+    const baseQuality = (global.APP_CONFIG && global.APP_CONFIG.PHOTO_QUALITY) || 0.72;
+    const maxBytes = ((global.APP_CONFIG && global.APP_CONFIG.PHOTO_MAX_KB) || 210) * 1024;
+
+    function estimateBase64Bytes(dataUrl) {
+      const idx = dataUrl.indexOf(',');
+      const b64Len = idx >= 0 ? (dataUrl.length - idx - 1) : dataUrl.length;
+      return Math.round((b64Len * 3) / 4);
+    }
 
     return new Promise(function (resolve, reject) {
       const objectUrl = URL.createObjectURL(fileOrBlob);
@@ -234,16 +242,35 @@
         URL.revokeObjectURL(objectUrl); // Liberar inmediatamente de la memoria del dispositivo
         let width = img.width;
         let height = img.height;
-        if (width > maxWidth) {
-          height = Math.round((height * maxWidth) / width);
-          width = maxWidth;
+        const longest = Math.max(width, height);
+        if (longest > maxDim) {
+          const ratio = maxDim / longest;
+          width = Math.max(1, Math.round(width * ratio));
+          height = Math.max(1, Math.round(height * ratio));
         }
+
         const canvas = document.createElement('canvas');
         canvas.width = width;
         canvas.height = height;
         const ctx = canvas.getContext('2d');
         ctx.drawImage(img, 0, 0, width, height);
-        const dataUrl = canvas.toDataURL('image/jpeg', quality);
+
+        let dataUrl = canvas.toDataURL('image/jpeg', baseQuality);
+
+        // Reducción adaptativa si la foto sigue siendo pesada para evitar saturación con muchas fotos
+        if (estimateBase64Bytes(dataUrl) > maxBytes) {
+          dataUrl = canvas.toDataURL('image/jpeg', 0.58);
+        }
+        if (estimateBase64Bytes(dataUrl) > maxBytes && Math.max(width, height) > 960) {
+          const scale2 = 960 / Math.max(width, height);
+          const w2 = Math.max(1, Math.round(width * scale2));
+          const h2 = Math.max(1, Math.round(height * scale2));
+          canvas.width = w2;
+          canvas.height = h2;
+          ctx.drawImage(img, 0, 0, w2, h2);
+          dataUrl = canvas.toDataURL('image/jpeg', 0.56);
+        }
+
         // Limpiar buffer gráfico del canvas en RAM
         canvas.width = 1;
         canvas.height = 1;
@@ -505,7 +532,9 @@
       }
 
       // Dispositivo sin señal: guardar temporalmente en bandeja de salida para purgar al reconectar
+      const tempId = 'TEMP-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
       await idbPut('photo_outbox', {
+        tempId: tempId,
         idInventario: payload.idInventario,
         filaIdx: payload.filaIdx || '',
         etapa: payload.etapa || '',
@@ -521,12 +550,13 @@
         ok: true,
         queuedOffline: true,
         foto: {
-          idFoto: 'TEMP-' + Date.now(),
+          idFoto: tempId,
           idInventario: payload.idInventario,
           etapa: payload.etapa || '',
           codigoItem: payload.codigoItem || '',
-          descripcionFoto: (payload.descripcionFoto || 'Foto') + ' (Pendiente subir a Drive)',
-          nombreArchivo: 'En cola offline'
+          descripcionFoto: (payload.descripcionFoto || 'Foto') + ' (En cola offline)',
+          nombreArchivo: 'En cola offline',
+          queuedOffline: true
         }
       };
     }
@@ -585,6 +615,98 @@
 
     const remaining = await getPendingPhotosCount();
     return { uploaded: uploaded, remaining: remaining };
+  }
+
+  /**
+   * Obtiene vista previa en memoria de una fotografía (desde Drive o desde la cola temporal offline)
+   */
+  async function getFotoPreview(fotoObj) {
+    if (!fotoObj) throw new Error('Fotografía no válida.');
+    const idFoto = String(fotoObj.idFoto || '');
+
+    if (idFoto.indexOf('TEMP-') === 0) {
+      const queued = await idbGetAll('photo_outbox');
+      const found = queued.find(function (q) { return q.tempId === idFoto; });
+      if (!found || !found.base64Data) {
+        throw new Error('La fotografía en cola ya fue sincronizada. Actualiza el inventario.');
+      }
+      const raw = found.base64Data;
+      const cleanB64 = raw.indexOf(',') >= 0 ? raw.split(',')[1] : raw;
+      return {
+        ok: true,
+        mimeType: found.mimeType || 'image/jpeg',
+        base64Data: cleanB64
+      };
+    }
+
+    if (isRemoteMode()) {
+      if (!fotoObj.driveFileId) {
+        throw new Error('Esta fotografía aún no tiene archivo disponible en Drive.');
+      }
+      return postRemote({
+        action: 'getFotoPreview',
+        idInventario: fotoObj.idInventario || '',
+        driveFileId: fotoObj.driveFileId
+      });
+    }
+
+    throw new Error('Vista previa disponible únicamente conectada a Google Drive.');
+  }
+
+  /**
+   * Elimina una fotografía de Google Drive (o de la cola temporal offline si aún no se había subido)
+   */
+  async function deleteFoto(payload) {
+    const idFoto = String(payload.idFoto || '');
+
+    if (idFoto.indexOf('TEMP-') === 0) {
+      const queued = await idbGetAll('photo_outbox');
+      const found = queued.find(function (q) { return q.tempId === idFoto; });
+      if (found && found.queueId !== undefined) {
+        found.base64Data = null;
+        await idbDelete('photo_outbox', found.queueId);
+      }
+      return {
+        ok: true,
+        deletedOfflineTemp: true,
+        deletedIdFoto: idFoto
+      };
+    }
+
+    if (isRemoteMode()) {
+      const res = await postRemote({
+        action: 'deleteFoto',
+        idInventario: payload.idInventario,
+        idFoto: idFoto,
+        driveFileId: payload.driveFileId || ''
+      });
+      const cached = await idbGet('cache_kv', 'inv_' + payload.idInventario);
+      if (cached && cached.data && Array.isArray(res.fotos)) {
+        cached.data.fotos = res.fotos;
+        await idbPut('cache_kv', cached);
+      }
+      return res;
+    }
+
+    const db = loadLocalDb();
+    const list = (db.fotos[payload.idInventario] || []).filter(function (f) { return f.idFoto !== idFoto; });
+    db.fotos[payload.idInventario] = list;
+    saveLocalDb(db);
+    return { ok: true, local: true, fotos: list };
+  }
+
+  /**
+   * Obtiene un PDF ya generado (TABLA o FOTOS) para su Vista Rápida dentro de la app
+   */
+  async function getPdfPreview(idInventario, tipo) {
+    if (isRemoteMode()) {
+      return postRemote({
+        action: 'getPdfPreview',
+        idInventario: idInventario,
+        tipo: tipo || 'TABLA'
+      });
+    }
+    throw new Error('La vista rápida de PDF requiere conexión con Google Apps Script.');
   }
 
   async function generarPdfTabla(payload) {
@@ -654,6 +776,9 @@
     getInventario: getInventario,
     syncDelta: syncDelta,
     uploadFotoWithPurge: uploadFotoWithPurge,
+    getFotoPreview: getFotoPreview,
+    deleteFoto: deleteFoto,
+    getPdfPreview: getPdfPreview,
     generarPdfTabla: generarPdfTabla,
     generarPdfFotos: generarPdfFotos,
     finalizarInventario: finalizarInventario

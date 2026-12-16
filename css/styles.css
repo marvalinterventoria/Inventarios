@@ -2293,3 +2293,370 @@ html, body {
   border-color: var(--ok);
   color: var(--ok-text);
 }
+
+/* =========================================================
+   INDICADOR DE ÚLTIMO CONTEO, GESTIÓN DE FOTOS, COMPARATIVO Y VISTA RÁPIDA PDF
+   ========================================================= */
+.counted-by-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 7px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  border: 1px solid var(--glass-border);
+}
+
+.counted-by-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+/* Par de botones PDF + Vista Rápida */
+.pdf-btn-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.btn-eye-only {
+  padding: 0 9px;
+}
+
+/* Chips interactivos de fotos (previsualizar y eliminar) */
+.photo-chip-interactive {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 10px;
+  border-radius: 10px;
+  background: var(--glass-input);
+  border: 1px solid var(--glass-border);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-text);
+}
+
+.photo-chip-view {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.photo-chip-view:hover {
+  text-decoration: underline;
+}
+
+.photo-chip-del {
+  border: none;
+  background: var(--danger-soft);
+  color: var(--danger-text);
+  width: 21px;
+  height: 21px;
+  border-radius: 6px;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.photo-history-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+}
+
+.photo-history-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.btn-danger-glass {
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger-text);
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: opacity 0.15s ease;
+}
+
+.btn-danger-glass:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+.btn-danger-mini {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+  border-radius: 9px;
+}
+
+/* Visor de fotografía */
+.photo-viewer-stage {
+  width: 100%;
+  min-height: 240px;
+  max-height: 62vh;
+  border-radius: 16px;
+  background: rgba(15, 23, 42, 0.08);
+  border: 1px solid var(--glass-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 8px;
+}
+
+.photo-viewer-img {
+  max-width: 100%;
+  max-height: 58vh;
+  width: auto;
+  height: auto;
+  border-radius: 10px;
+  object-fit: contain;
+}
+
+.photo-viewer-loading {
+  padding: 36px 16px;
+  text-align: center;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.photo-viewer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+/* Modal Comparativo y Vista Rápida PDF */
+.sheet-lg {
+  max-width: 780px;
+}
+
+.sheet-xl {
+  max-width: 940px;
+}
+
+.comparativo-top-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.comparativo-top-bar label {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.comparativo-kpis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 10px;
+}
+
+.comp-kpi-pill {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--glass-input);
+  border: 1px solid var(--glass-border);
+  color: var(--text-secondary);
+}
+
+.comp-kpi-pill.alert {
+  background: var(--danger-soft);
+  color: var(--danger-text);
+}
+
+.comp-kpi-pill.warn {
+  background: var(--warn-soft);
+  color: var(--warn-text);
+}
+
+.comparativo-filters-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.comp-search-input {
+  padding: 8px 12px;
+  font-size: 14.5px;
+}
+
+.comparativo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 54vh;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.comp-item-card {
+  padding: 11px 13px;
+  border-radius: 14px;
+  background: var(--glass-input);
+  border: 1px solid var(--glass-border);
+}
+
+.comp-item-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+
+.comp-item-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.comp-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.comp-badge.recurrent {
+  background: var(--danger-soft);
+  color: var(--danger-text);
+}
+
+.comp-badge.prev-diff {
+  background: var(--warn-soft);
+  color: var(--warn-text);
+}
+
+.comp-badge.curr-diff {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.comp-badge.clean {
+  background: var(--ok-soft);
+  color: var(--ok-text);
+}
+
+.comp-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+@media (max-width: 520px) {
+  .comp-cols {
+    grid-template-columns: 1fr;
+  }
+}
+
+.comp-col-box {
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-divider);
+  font-size: 12px;
+}
+
+.comp-col-label {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  margin-bottom: 2px;
+}
+
+.comp-col-val {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.comp-col-obs {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+/* Vista Rápida PDF */
+.pdf-preview-sheet {
+  display: flex;
+  flex-direction: column;
+  height: 88vh;
+  max-height: 88vh;
+}
+
+.pdf-preview-top-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pdf-preview-body {
+  flex: 1;
+  min-height: 300px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--glass-border);
+  background: rgba(15, 23, 42, 0.08);
+  display: flex;
+  flex-direction: column;
+}
+
+.pdf-preview-frame {
+  width: 100%;
+  height: 100%;
+  flex: 1;
+  border: none;
+  background: #ffffff;
+}

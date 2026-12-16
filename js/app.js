@@ -21,6 +21,10 @@
     detailFilaIdx: null,
     detailMode: 'CONTAR',
     scrollBubbleHideTimer: null,
+    isScrubbingAlpha: false,
+    suppressAlphaClick: false,
+    scrubLetters: [],
+    lastScrubLetter: '',
     expandedFamExceptionsCod: '',
     famExceptionSearch: '',
 
@@ -185,7 +189,11 @@
   // =========================================================
   function registerPwaServiceWorker() {
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-      navigator.serviceWorker.register('./sw.js').catch(function () { /* ignore */ });
+      navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+        .then(function (reg) {
+          reg.update().catch(function () { /* ignore */ });
+        })
+        .catch(function () { /* ignore */ });
     }
 
     window.addEventListener('beforeinstallprompt', function (e) {
@@ -340,6 +348,7 @@
     els.activeFilterChips = document.getElementById('activeFilterChips');
     els.alphaScrollTrack = document.getElementById('alphaScrollTrack');
     els.alphaScrollBubble = document.getElementById('alphaScrollBubble');
+    els.alphaDragPreview = document.getElementById('alphaDragPreview');
     els.alphaLetterPopover = document.getElementById('alphaLetterPopover');
     els.modalFamilias = document.getElementById('modalFamilias');
     els.familiasManagerList = document.getElementById('familiasManagerList');
@@ -567,10 +576,12 @@
       renderItemsView();
     });
 
-    // Indicador interactivo de letra en la barra de scroll (tocar para elegir letra y saltar)
+    // Indicador interactivo de letra en la barra de scroll:
+    // - En escritorio: clic abre el alfabeto disponible
+    // - En celular/tablet: dejar el dedo sobre la letra y desplazar hacia arriba o abajo selecciona y avanza en tiempo real
     let scrollTicking = false;
     window.addEventListener('scroll', function () {
-      if (scrollTicking) return;
+      if (scrollTicking || state.isScrubbingAlpha) return;
       scrollTicking = true;
       window.requestAnimationFrame(function () {
         updateAlphaScrollBubble();
@@ -578,8 +589,14 @@
       });
     }, { passive: true });
 
+    initAlphaTouchScrubber();
+
     els.alphaScrollBubble.addEventListener('click', function (e) {
       e.stopPropagation();
+      if (state.suppressAlphaClick) {
+        state.suppressAlphaClick = false;
+        return;
+      }
       toggleAlphaLetterPopover();
     });
 
@@ -590,8 +607,14 @@
       jumpToAlphaLetter(btn.dataset.jumpLetter);
     });
 
-    // Gestor de Familias (deshabilitar familias y habilitar ítems puntuales)
-    els.btnOpenFamilias.addEventListener('click', openFamiliasManagerModal);
+    // Gestor de Familias (deshabilitar familias y habilitar ítems puntuales) con respaldo táctil
+    if (els.btnOpenFamilias) {
+      els.btnOpenFamilias.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        openFamiliasManagerModal();
+      });
+    }
 
     // Listado de ítems
     els.mobileCardsContainer.addEventListener('click', handleItemListClick);
@@ -1785,9 +1808,131 @@
   }
 
   /**
+   * Obtiene la lista ordenada de letras iniciales presentes en el filtro activo
+   */
+  function getAvailableAlphaLetters() {
+    const filtered = getFilteredItems();
+    const lettersSet = new Set();
+    filtered.forEach(function (it) {
+      lettersSet.add(getItemInitialLetter(it.descripcion));
+    });
+    return Array.from(lettersSet);
+  }
+
+  /**
+   * Arrastre táctil (Scrubbing) en celular/tablet:
+   * Al dejar el dedo sobre la burbuja de la letra y desplazar hacia arriba o abajo,
+   * avanza suavemente por todas las letras disponibles (A-Z) en tiempo real.
+   */
+  function initAlphaTouchScrubber() {
+    if (!els.alphaScrollBubble || !els.alphaScrollTrack) return;
+
+    function applyScrubAtClientY(clientY) {
+      const letters = state.scrubLetters;
+      if (!letters || !letters.length) return;
+
+      const trackRect = els.alphaScrollTrack.getBoundingClientRect();
+      const usableHeight = Math.max(1, trackRect.height);
+      const rawRatio = (clientY - trackRect.top) / usableHeight;
+      const clampedRatio = Math.max(0, Math.min(1, rawRatio));
+      const topPct = 4 + clampedRatio * 92;
+
+      const idx = Math.min(
+        letters.length - 1,
+        Math.max(0, Math.round(clampedRatio * (letters.length - 1)))
+      );
+      const letter = letters[idx];
+
+      els.alphaScrollBubble.style.top = topPct.toFixed(2) + '%';
+      els.alphaScrollBubble.textContent = letter;
+
+      if (els.alphaDragPreview) {
+        els.alphaDragPreview.style.top = topPct.toFixed(2) + '%';
+        els.alphaDragPreview.textContent = letter;
+      }
+
+      if (letter !== state.lastScrubLetter) {
+        state.lastScrubLetter = letter;
+        haptic(8);
+        scrollToAlphaAnchorInstant(letter);
+      }
+    }
+
+    function finishTouchScrub() {
+      if (!state.isScrubbingAlpha) return;
+      state.isScrubbingAlpha = false;
+      els.alphaScrollTrack.classList.remove('scrubbing');
+      if (els.alphaDragPreview) {
+        els.alphaDragPreview.classList.add('hidden');
+      }
+      setTimeout(function () {
+        state.suppressAlphaClick = false;
+        updateAlphaScrollBubble();
+      }, 280);
+    }
+
+    els.alphaScrollBubble.addEventListener('touchstart', function (e) {
+      if (e.touches.length !== 1) return;
+      const letters = getAvailableAlphaLetters();
+      if (!letters.length) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+
+      // Cerrar popover de escritorio si estuviera abierto
+      if (els.alphaLetterPopover) {
+        els.alphaLetterPopover.classList.add('hidden');
+      }
+      els.alphaScrollTrack.classList.remove('picker-open');
+
+      state.isScrubbingAlpha = true;
+      state.suppressAlphaClick = true;
+      state.scrubLetters = letters;
+      state.lastScrubLetter = els.alphaScrollBubble.textContent.trim();
+
+      clearTimeout(state.scrollBubbleHideTimer);
+      els.alphaScrollTrack.classList.add('visible', 'scrubbing');
+
+      if (els.alphaDragPreview) {
+        els.alphaDragPreview.textContent = state.lastScrubLetter || letters[0];
+        els.alphaDragPreview.style.top = els.alphaScrollBubble.style.top || '4%';
+        els.alphaDragPreview.classList.remove('hidden');
+      }
+
+      haptic(10);
+      applyScrubAtClientY(e.touches[0].clientY);
+    }, { passive: false });
+
+    els.alphaScrollBubble.addEventListener('touchmove', function (e) {
+      if (!state.isScrubbingAlpha || !e.touches.length) return;
+      e.preventDefault();
+      e.stopPropagation();
+      applyScrubAtClientY(e.touches[0].clientY);
+    }, { passive: false });
+
+    els.alphaScrollBubble.addEventListener('touchend', finishTouchScrub);
+    els.alphaScrollBubble.addEventListener('touchcancel', finishTouchScrub);
+  }
+
+  function scrollToAlphaAnchorInstant(letter) {
+    const isDesktop = window.innerWidth >= 1024;
+    const selector = isDesktop
+      ? '#desktopTableBody [data-letter-anchor="' + letter + '"]'
+      : '#mobileCardsContainer [data-letter-anchor="' + letter + '"]';
+    const target = document.querySelector(selector);
+    if (!target) return;
+
+    const rect = target.getBoundingClientRect();
+    const targetTop = Math.max(0, window.scrollY + rect.top - 72);
+    window.scrollTo({ top: targetTop, behavior: 'auto' });
+  }
+
+  /**
    * Actualiza la burbuja de letra (A-Z) junto a la barra de scroll según la posición actual
    */
   function updateAlphaScrollBubble() {
+    if (state.isScrubbingAlpha) return;
+
     const viewConteo = document.getElementById('viewConteo');
     if (!viewConteo || viewConteo.classList.contains('hidden')) return;
 
@@ -1827,8 +1972,10 @@
 
     clearTimeout(state.scrollBubbleHideTimer);
     state.scrollBubbleHideTimer = setTimeout(function () {
-      els.alphaScrollTrack.classList.remove('visible');
-    }, 1100);
+      if (!state.isScrubbingAlpha) {
+        els.alphaScrollTrack.classList.remove('visible');
+      }
+    }, 1400);
   }
 
   function toggleAlphaLetterPopover() {
@@ -1840,12 +1987,7 @@
     }
 
     haptic(10);
-    const filtered = getFilteredItems();
-    const lettersSet = new Set();
-    filtered.forEach(function (it) {
-      lettersSet.add(getItemInitialLetter(it.descripcion));
-    });
-    const letters = Array.from(lettersSet);
+    const letters = getAvailableAlphaLetters();
     if (letters.length === 0) return;
 
     const current = els.alphaScrollBubble.textContent.trim();
@@ -1878,7 +2020,16 @@
   // GESTOR DE FAMILIAS (DESHABILITAR FAMILIA Y CONTAR ÍTEMS PUNTUALES)
   // =========================================================
   function openFamiliasManagerModal() {
-    if (isReadOnly() || !state.activeInventario) return;
+    if (!state.activeInventario) {
+      showToast('Abre primero un inventario en curso.', 'error');
+      return;
+    }
+    if (isReadOnly()) {
+      showToast('Este inventario está finalizado y es de solo lectura.', '');
+      return;
+    }
+    haptic(10);
+    if (els.filterPopover) els.filterPopover.classList.add('hidden');
     state.expandedFamExceptionsCod = '';
     state.famExceptionSearch = '';
     renderFamiliasManagerModal();

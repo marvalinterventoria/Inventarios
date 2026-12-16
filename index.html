@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css" />
+  <link rel="stylesheet" href="css/styles.css?v=6" />
 </head>
 <body>
   <!-- FONDO AMBIENTAL PARA EFECTO GLASSMORPHISM -->
@@ -267,9 +267,10 @@
         <div id="activeFilterChips" class="active-filter-chips hidden"></div>
       </div>
 
-      <!-- INDICADOR INTERACTIVO DE LETRA EN LA BARRA DE SCROLL (TOCAR PARA SALTAR A OTRA LETRA) -->
+      <!-- INDICADOR INTERACTIVO DE LETRA EN LA BARRA DE SCROLL (ARRASTRAR EN CELULAR / TOCAR EN ESCRITORIO) -->
       <div id="alphaScrollTrack" class="alpha-scroll-track hidden">
-        <button type="button" id="alphaScrollBubble" class="alpha-scroll-bubble" title="Toca para ir a una letra">A</button>
+        <button type="button" id="alphaScrollBubble" class="alpha-scroll-bubble" title="Desliza o haz clic para saltar de letra">A</button>
+        <div id="alphaDragPreview" class="alpha-drag-preview glass-modal-surface hidden" aria-hidden="true">A</div>
         <div id="alphaLetterPopover" class="alpha-letter-popover glass-modal-surface hidden" aria-label="Seleccionar letra"></div>
       </div>
 
@@ -785,10 +786,10 @@
     </div>
   </div>
 
-  <script src="js/config.js"></script>
-  <script src="js/txtParser.js"></script>
-  <script src="js/mathCalc.js"></script>
-  <script src="js/api.js"></script>
-  <script src="js/app.js"></script>
+  <script src="js/config.js?v=6"></script>
+  <script src="js/txtParser.js?v=6"></script>
+  <script src="js/mathCalc.js?v=6"></script>
+  <script src="js/api.js?v=6"></script>
+  <script src="js/app.js?v=6"></script>
 </body>
 </html>

@@ -1,22 +1,22 @@
 /**
  * SERVICE WORKER - MODO OFFLINE PARA PWA DE INVENTARIOS
  * - Almacena en caché la interfaz completa (HTML, CSS, JS, íconos, fuentes).
- * - Estrategia Network-First con caída inmediata a Caché para que siempre cargue sin internet
- *   y a la vez reciba actualizaciones apenas haya red.
+ * - Estrategia Network-First con bypass de caché HTTP (no-cache) para recibir
+ *   actualizaciones al instante en celular/escritorio, con caída inmediata a caché sin conexión.
  * - Nunca cachea archivos multimedia ni fotos en el dispositivo.
  */
-const CACHE_NAME = 'inventarios-pwa-v5';
+const CACHE_NAME = 'inventarios-pwa-v6';
 
 const APP_SHELL = [
   './',
   './index.html',
   './manifest.webmanifest',
-  './css/styles.css',
-  './js/config.js',
-  './js/txtParser.js',
-  './js/mathCalc.js',
-  './js/api.js',
-  './js/app.js',
+  './css/styles.css?v=6',
+  './js/config.js?v=6',
+  './js/txtParser.js?v=6',
+  './js/mathCalc.js?v=6',
+  './js/api.js?v=6',
+  './js/app.js?v=6',
   './icons/app-icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png'
@@ -39,9 +39,10 @@ self.addEventListener('activate', function (event) {
           .filter(function (k) { return k !== CACHE_NAME; })
           .map(function (k) { return caches.delete(k); })
       );
+    }).then(function () {
+      return self.clients.claim();
     })
   );
-  self.clients.claim();
 });
 
 self.addEventListener('fetch', function (event) {
@@ -52,10 +53,15 @@ self.addEventListener('fetch', function (event) {
     return;
   }
 
+  const isSameOrigin = req.url.startsWith(self.location.origin);
+  const fetchPromise = isSameOrigin
+    ? fetch(req, { cache: 'no-cache' })
+    : fetch(req);
+
   event.respondWith(
-    fetch(req)
+    fetchPromise
       .then(function (networkRes) {
-        if (networkRes && networkRes.status === 200 && (req.url.startsWith(self.location.origin) || req.url.indexOf('fonts.googleapis.com') >= 0 || req.url.indexOf('fonts.gstatic.com') >= 0)) {
+        if (networkRes && networkRes.status === 200 && (isSameOrigin || req.url.indexOf('fonts.googleapis.com') >= 0 || req.url.indexOf('fonts.gstatic.com') >= 0)) {
           const copy = networkRes.clone();
           caches.open(CACHE_NAME).then(function (cache) {
             cache.put(req, copy);
@@ -64,10 +70,10 @@ self.addEventListener('fetch', function (event) {
         return networkRes;
       })
       .catch(function () {
-        return caches.match(req).then(function (cached) {
+        return caches.match(req, { ignoreSearch: true }).then(function (cached) {
           if (cached) return cached;
           if (req.mode === 'navigate') {
-            return caches.match('./index.html');
+            return caches.match('./index.html', { ignoreSearch: true });
           }
           return new Response('Sin conexión', { status: 503 });
         });

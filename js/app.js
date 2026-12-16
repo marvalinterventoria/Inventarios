@@ -44,12 +44,7 @@
     livePollInterval: null,
 
     // PWA
-    deferredInstallPrompt: null,
-
-    // Cámara WebRTC directa a Drive
-    cameraStream: null,
-    cameraFacing: 'environment',
-    cameraTargetContext: null
+    deferredInstallPrompt: null
   };
 
   const els = {};
@@ -290,13 +285,6 @@
     els.sessionUserRole = document.getElementById('sessionUserRole');
     els.btnLogoutPin = document.getElementById('btnLogoutPin');
 
-    // Cámara WebRTC directa
-    els.modalLiveCamera = document.getElementById('modalLiveCamera');
-    els.btnCloseLiveCamera = document.getElementById('btnCloseLiveCamera');
-    els.liveCameraVideo = document.getElementById('liveCameraVideo');
-    els.btnSwitchCameraFacing = document.getElementById('btnSwitchCameraFacing');
-    els.btnShutterCapture = document.getElementById('btnShutterCapture');
-
     // Navegación
     els.allNavButtons = document.querySelectorAll('[data-view]');
     els.desktopNavConteo = document.getElementById('desktopNavConteo');
@@ -383,7 +371,6 @@
     els.detailExpiredBadge = document.getElementById('detailExpiredBadge');
     els.detailFotoReqTag = document.getElementById('detailFotoReqTag');
     els.detailPhotoActionsWrap = document.getElementById('detailPhotoActionsWrap');
-    els.btnOpenItemDirectCam = document.getElementById('btnOpenItemDirectCam');
     els.lblItemCamBtn = document.getElementById('lblItemCamBtn');
     els.inputItemCamFallback = document.getElementById('inputItemCamFallback');
     els.inputItemGallery = document.getElementById('inputItemGallery');
@@ -421,7 +408,6 @@
     els.modalFotosGeneral = document.getElementById('modalFotosGeneral');
     els.genFotoUploadBlock = document.getElementById('genFotoUploadBlock');
     els.genFotoDesc = document.getElementById('genFotoDesc');
-    els.btnOpenGenDirectCam = document.getElementById('btnOpenGenDirectCam');
     els.lblGenCamBtn = document.getElementById('lblGenCamBtn');
     els.inputGenCamFallback = document.getElementById('inputGenCamFallback');
     els.inputGenGallery = document.getElementById('inputGenGallery');
@@ -466,13 +452,6 @@
 
     els.btnUserChip.addEventListener('click', openSessionModal);
     els.btnLogoutPin.addEventListener('click', handleLogoutClick);
-
-    // Cámara WebRTC directa
-    els.btnOpenItemDirectCam.addEventListener('click', function () { startDirectCamera('ITEM'); });
-    els.btnOpenGenDirectCam.addEventListener('click', function () { startDirectCamera('GENERAL'); });
-    els.btnCloseLiveCamera.addEventListener('click', stopDirectCameraAndClose);
-    els.btnSwitchCameraFacing.addEventListener('click', switchCameraFacing);
-    els.btnShutterCapture.addEventListener('click', captureFrameFromDirectCamera);
 
     // Navegación
     els.allNavButtons.forEach(function (btn) {
@@ -716,13 +695,9 @@
     document.querySelectorAll('.modal-overlay').forEach(function (overlay) {
       overlay.addEventListener('click', function (e) {
         if (e.target === overlay) {
-          if (overlay.id === 'modalLiveCamera') {
-            stopDirectCameraAndClose();
-          } else {
-            if (overlay.id === 'modalItemDetail') resolveFormulaInCantidadInput();
-            overlay.classList.add('hidden');
-            if (overlay.id === 'modalItemDetail') flushSyncNow();
-          }
+          if (overlay.id === 'modalItemDetail') resolveFormulaInCantidadInput();
+          overlay.classList.add('hidden');
+          if (overlay.id === 'modalItemDetail') flushSyncNow();
         }
       });
     });
@@ -839,94 +814,6 @@
     closeModal('modalSesionUsuario');
     Api.clearSession();
     showPinGate('');
-  }
-
-  // =========================================================
-  // CÁMARA DIRECTA WEBRTC (SIN GUARDAR EN GALERÍA)
-  // =========================================================
-  async function startDirectCamera(targetContext) {
-    if (isReadOnly()) return;
-    state.cameraTargetContext = targetContext;
-
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      if (targetContext === 'ITEM') els.inputItemCamFallback.click();
-      else els.inputGenCamFallback.click();
-      return;
-    }
-
-    try {
-      stopCameraTracksOnly();
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { ideal: state.cameraFacing },
-          width: { ideal: 1920 },
-          height: { ideal: 1440 }
-        },
-        audio: false
-      });
-      state.cameraStream = stream;
-      els.liveCameraVideo.srcObject = stream;
-      openModal('modalLiveCamera');
-    } catch (err) {
-      if (targetContext === 'ITEM') els.inputItemCamFallback.click();
-      else els.inputGenCamFallback.click();
-    }
-  }
-
-  function stopCameraTracksOnly() {
-    if (state.cameraStream) {
-      state.cameraStream.getTracks().forEach(function (t) { t.stop(); });
-      state.cameraStream = null;
-    }
-    if (els.liveCameraVideo) {
-      els.liveCameraVideo.srcObject = null;
-    }
-  }
-
-  function stopDirectCameraAndClose() {
-    stopCameraTracksOnly();
-    closeModal('modalLiveCamera');
-  }
-
-  async function switchCameraFacing() {
-    state.cameraFacing = state.cameraFacing === 'environment' ? 'user' : 'environment';
-    if (state.cameraTargetContext) {
-      await startDirectCamera(state.cameraTargetContext);
-    }
-  }
-
-  async function captureFrameFromDirectCamera() {
-    const video = els.liveCameraVideo;
-    if (!video || !video.videoWidth) return;
-    haptic(15);
-
-    const maxWidth = (window.APP_CONFIG && window.APP_CONFIG.PHOTO_MAX_WIDTH) || 1600;
-    const quality = (window.APP_CONFIG && window.APP_CONFIG.PHOTO_QUALITY) || 0.8;
-
-    let w = video.videoWidth;
-    let h = video.videoHeight;
-    if (w > maxWidth) {
-      h = Math.round((h * maxWidth) / w);
-      w = maxWidth;
-    }
-
-    const canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(video, 0, 0, w, h);
-    const base64Data = canvas.toDataURL('image/jpeg', quality);
-    canvas.width = 1;
-    canvas.height = 1;
-
-    const contextType = state.cameraTargetContext;
-    stopDirectCameraAndClose();
-
-    if (contextType === 'ITEM') {
-      await sendBase64PhotoForCurrentItem(base64Data);
-    } else {
-      await sendBase64GeneralPhoto(base64Data);
-    }
   }
 
   // =========================================================
